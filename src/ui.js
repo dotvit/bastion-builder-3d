@@ -237,7 +237,7 @@ export function openUpgradePanel(building) {
         statEl.innerText = `Прочность стены: ${getBuildingMaxHp(building)} HP`;
         nextEl.innerText = `После апгрейда: ${Math.round(cfg.baseHp * (1 + building.level * 0.35))} HP`;
     } else if (building.type === 'hall') {
-        workersEl.innerText = `Главный склад и Ратуша (+${getBuildingHousing(building)} мест)`;
+        workersEl.innerText = `Ратуша города (+${getBuildingHousing(building)} мест)`;
         workersEl.style.color = '#2e7d32';
         statEl.innerText = `Налог: +${(cfg.income.gold * curMult).toFixed(1)} 🪙/сек`;
         nextEl.innerText = `После апгрейда: +${(cfg.income.gold * nextMult).toFixed(1)} 🪙/сек`;
@@ -246,9 +246,9 @@ export function openUpgradePanel(building) {
         const curCap = getBuildingHousing(building);
         workersEl.innerText = hasRoad
             ? `Жилых мест: ${curCap} чел. (след. ур: ${curCap + cfg.housingPerLvl})`
-            : '⚠️ Нет дороги к Ратуше (налоги не вывозятся!)';
+            : '⚠️ Нет дороги к городу (налоги не начисляются!)';
         workersEl.style.color = hasRoad ? '#2e7d32' : '#d32f2f';
-        statEl.innerText = `Налог: +${(cfg.income.gold * curMult).toFixed(1)} 🪙/сек (повозками)`;
+        statEl.innerText = `Прямой налог: +${(cfg.income.gold * curMult).toFixed(1)} 🪙/сек`;
         nextEl.innerText = `После апгрейда: +${(cfg.income.gold * nextMult).toFixed(1)} 🪙/сек`;
     } else if (cfg.baseWorkers) {
         const hasRoad = Boolean(findRoadPathToHall(building));
@@ -256,8 +256,8 @@ export function openUpgradePanel(building) {
         const curW = building.assignedWorkers || 0;
         const eff = reqW > 0 ? (curW / reqW) : 1;
 
-        if (!hasRoad) {
-            workersEl.innerText = '⚠️ Нет дороги к Ратуше!';
+        if (!hasRoad && building.type !== 'warehouse') {
+            workersEl.innerText = '⚠️ Нет дороги к Складу/городу!';
             workersEl.style.color = '#d32f2f';
         } else {
             workersEl.innerText = curW < reqW
@@ -266,38 +266,41 @@ export function openUpgradePanel(building) {
             workersEl.style.color = curW < reqW ? '#d32f2f' : '#2e7d32';
         }
 
-        if (building.type === 'barn') {
+        if (building.type === 'warehouse') {
+            statEl.innerText = 'Принимает повозки: 🪵 брёвна, 🪨 камень, 🥖 хлеб, 🪙 товары';
+            nextEl.innerText = `Прочность склада: ${getBuildingMaxHp(building)} HP`;
+        } else if (building.type === 'barn') {
             const cap = cfg.baseStorage + (building.level - 1) * cfg.storagePerLvl;
             const bonusPct = Math.round((0.2 + (building.level - 1) * 0.05) * 100);
-            statEl.innerText = `Склад зерна: +${cap} ед. | Бонус фермам рядом: +${bonusPct}%`;
-            nextEl.innerText = `После апгрейда: +${cap + cfg.storagePerLvl} склада, +${bonusPct + 5}% бонус`;
+            statEl.innerText = `Мука в амбаре: ${Math.floor(building.localFlour || 0)} 🥡 | Бонус рядом: +${bonusPct}%`;
+            nextEl.innerText = `Склад: +${cap} ед. (след. ур: +${cap + cfg.storagePerLvl})`;
         } else if (cfg.income.wheat) {
             const agroMult = getBarnBonusMultiplier(building);
-            statEl.innerText = `Урожай пшеницы: +${(cfg.income.wheat * curMult * eff * agroMult).toFixed(1)} 🌾/сек`;
+            statEl.innerText = `Урожай: +${(cfg.income.wheat * curMult * eff * agroMult).toFixed(1)} 🌾/сек (везёт на Мельницу)`;
             nextEl.innerText = `Макс. на след. ур: +${(cfg.income.wheat * nextMult * agroMult).toFixed(1)} 🌾/сек`;
         } else if (cfg.income.flour) {
             const agroMult = getBarnBonusMultiplier(building);
-            statEl.innerText = `Помол муки (из 🌾): +${(cfg.income.flour * curMult * eff * agroMult).toFixed(1)} 🥡/сек`;
+            statEl.innerText = `Зерно: ${Math.floor(building.localWheat || 0)} 🌾 | Помол: +${(cfg.income.flour * curMult * eff * agroMult).toFixed(1)} 🥡/сек`;
             nextEl.innerText = `Макс. на след. ур: +${(cfg.income.flour * nextMult * agroMult).toFixed(1)} 🥡/сек`;
         } else if (building.type === 'bakery') {
             const agroMult = getBarnBonusMultiplier(building);
-            statEl.innerText = `Выпечка хлеба (из 🥡): +${(cfg.income.gold * curMult * eff * agroMult).toFixed(1)} 🪙/сек`;
+            statEl.innerText = `Мука: ${Math.floor(building.localFlour || 0)} 🥡 | Хлеб на Склад: +${(cfg.income.gold * curMult * eff * agroMult).toFixed(1)} 🪙/сек`;
             nextEl.innerText = `Макс. на след. ур: +${(cfg.income.gold * nextMult * agroMult).toFixed(1)} 🪙/сек`;
         } else if (cfg.income.wood) {
-            statEl.innerText = `Добыча: +${(cfg.income.wood * curMult * eff).toFixed(1)} 🪵/сек`;
+            statEl.innerText = `Добыча на Склад: +${(cfg.income.wood * curMult * eff).toFixed(1)} 🪵/сек`;
             nextEl.innerText = `Макс. на след. ур: +${(cfg.income.wood * nextMult).toFixed(1)} 🪵/сек`;
         } else if (cfg.income.stone) {
-            statEl.innerText = `Добыча: +${(cfg.income.stone * curMult * eff).toFixed(1)} 🪨/сек`;
+            statEl.innerText = `Добыча на Склад: +${(cfg.income.stone * curMult * eff).toFixed(1)} 🪨/сек`;
             nextEl.innerText = `Макс. на след. ур: +${(cfg.income.stone * nextMult).toFixed(1)} 🪨/сек`;
         } else if (cfg.income.gold) {
-            statEl.innerText = `Торговля: +${(cfg.income.gold * curMult * eff).toFixed(1)} 🪙/сек`;
+            statEl.innerText = `Торговля на Склад: +${(cfg.income.gold * curMult * eff).toFixed(1)} 🪙/сек`;
             nextEl.innerText = `Макс. на след. ур: +${(cfg.income.gold * nextMult).toFixed(1)} 🪙/сек`;
         }
     } else {
-        workersEl.innerText = 'Дорожная сеть города';
+        workersEl.innerText = 'Двусторонняя дорожная сеть';
         workersEl.style.color = '#555';
-        statEl.innerText = 'Соединяет здания с Ратушей';
-        nextEl.innerText = 'Обеспечивает движение повозок';
+        statEl.innerText = 'Соединяет производства, Амбар, Пекарню и Склад';
+        nextEl.innerText = 'Повозки едут по правой полосе, люди — по обочине';
     }
 
     updateActionButtonState();
