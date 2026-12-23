@@ -1,43 +1,59 @@
 import * as THREE from 'three';
 import { MAX_GRID, CELL_SIZE } from './config.js';
-import { state, gridToWorld, totalWorldSize } from './state.js';
+import { state, gridToWorld } from './state.js';
 import { scene, ground } from './scene.js';
 
-// --- 1. ЖИВАЯ ПРИРОДА (InstancedMesh для цветов, травинок и камушков) ---
+// --- 1. АККУРАТНАЯ ПРИРОДА (Нежные цветы и травинки куртинками) ---
 const natureProps = [];
 let flowersInst = null;
-let pebblesInst = null;
+let grassTuftsInst = null;
 const dummy = new THREE.Object3D();
 
 export function initProceduralNature() {
-    const flowerColors = [0xffffff, 0xffeb3b, 0xff8a80, 0x80d8ff];
-    const flowerGeo = new THREE.DodecahedronGeometry(0.14, 0);
+    // Мягкие природные оттенки (белый, нежно-жёлтый, лавандовый, розовый)
+    const flowerColors = [0xfffde7, 0xfff59d, 0xf8bbd0, 0xe1bee7];
+    // Тонкий стебелёк с бутоном вместо круглого "булыжника"
+    const flowerGeo = new THREE.ConeGeometry(0.06, 0.22, 5);
     const flowerMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
 
-    const pebbleGeo = new THREE.DodecahedronGeometry(0.22, 0);
-    const pebbleMat = new THREE.MeshLambertMaterial({ color: 0x90a4ae });
+    // Пучок травинок
+    const grassGeo = new THREE.ConeGeometry(0.08, 0.26, 4);
+    const grassMat = new THREE.MeshLambertMaterial({ color: 0x558b2f });
 
-    for (let gx = 1; gx < MAX_GRID - 1; gx++) {
-        for (let gz = 1; gz < MAX_GRID - 1; gz++) {
+    for (let gx = 2; gx < MAX_GRID - 2; gx++) {
+        for (let gz = 2; gz < MAX_GRID - 2; gz++) {
             if (state.gridData[gx][gz] !== null) continue;
-            if (Math.random() > 0.34) continue;
+            // Редкие, но выразительные куртинки (примерно на 14% клеток)
+            if (Math.random() > 0.14) continue;
 
             const pos = gridToWorld(gx, gz, 1, 1);
-            const count = 1 + Math.floor(Math.random() * 2);
+            const clusterX = pos.x + (Math.random() - 0.5) * (CELL_SIZE * 0.45);
+            const clusterZ = pos.z + (Math.random() - 0.5) * (CELL_SIZE * 0.45);
 
-            for (let k = 0; k < count; k++) {
-                const ox = (Math.random() - 0.5) * (CELL_SIZE * 0.78);
-                const oz = (Math.random() - 0.5) * (CELL_SIZE * 0.78);
-                const isFlower = Math.random() > 0.25;
-
+            // В каждой куртинке 2 пучка травы и 2–3 крошечных цветка рядом
+            for (let t = 0; t < 2; t++) {
                 natureProps.push({
                     gx, gz,
-                    x: pos.x + ox,
-                    z: pos.z + oz,
-                    isFlower,
-                    scale: 0.7 + Math.random() * 0.65,
+                    x: clusterX + (Math.random() - 0.5) * 0.28,
+                    z: clusterZ + (Math.random() - 0.5) * 0.28,
+                    isFlower: false,
+                    scale: 0.75 + Math.random() * 0.4,
                     rot: Math.random() * Math.PI * 2,
-                    colorHex: flowerColors[Math.floor(Math.random() * flowerColors.length)],
+                    hidden: false
+                });
+            }
+
+            const flowerCount = 2 + Math.floor(Math.random() * 2);
+            const clusterColor = flowerColors[Math.floor(Math.random() * flowerColors.length)];
+            for (let f = 0; f < flowerCount; f++) {
+                natureProps.push({
+                    gx, gz,
+                    x: clusterX + (Math.random() - 0.5) * 0.34,
+                    z: clusterZ + (Math.random() - 0.5) * 0.34,
+                    isFlower: true,
+                    scale: 0.7 + Math.random() * 0.35,
+                    rot: Math.random() * Math.PI * 2,
+                    colorHex: clusterColor,
                     hidden: false
                 });
             }
@@ -45,14 +61,14 @@ export function initProceduralNature() {
     }
 
     const flowers = natureProps.filter(p => p.isFlower);
-    const pebbles = natureProps.filter(p => !p.isFlower);
+    const tufts = natureProps.filter(p => !p.isFlower);
 
     flowersInst = new THREE.InstancedMesh(flowerGeo, flowerMat, Math.max(1, flowers.length));
     flowers.forEach((f, idx) => {
         f.instIdx = idx;
-        dummy.position.set(f.x, 0.08, f.z);
-        dummy.rotation.set(0, f.rot, 0);
-        dummy.scale.set(f.scale, f.scale * 0.7, f.scale);
+        dummy.position.set(f.x, 0.1, f.z);
+        dummy.rotation.set(0.12, f.rot, 0.08);
+        dummy.scale.set(f.scale, f.scale, f.scale);
         dummy.updateMatrix();
         flowersInst.setMatrixAt(idx, dummy.matrix);
         flowersInst.setColorAt(idx, new THREE.Color(f.colorHex));
@@ -61,17 +77,17 @@ export function initProceduralNature() {
     if (flowersInst.instanceColor) flowersInst.instanceColor.needsUpdate = true;
     scene.add(flowersInst);
 
-    pebblesInst = new THREE.InstancedMesh(pebbleGeo, pebbleMat, Math.max(1, pebbles.length));
-    pebbles.forEach((p, idx) => {
+    grassTuftsInst = new THREE.InstancedMesh(grassGeo, grassMat, Math.max(1, tufts.length));
+    tufts.forEach((p, idx) => {
         p.instIdx = idx;
-        dummy.position.set(p.x, 0.08, p.z);
+        dummy.position.set(p.x, 0.11, p.z);
         dummy.rotation.set(0, p.rot, 0);
-        dummy.scale.set(p.scale * 1.2, p.scale * 0.6, p.scale);
+        dummy.scale.set(p.scale, p.scale, p.scale);
         dummy.updateMatrix();
-        pebblesInst.setMatrixAt(idx, dummy.matrix);
+        grassTuftsInst.setMatrixAt(idx, dummy.matrix);
     });
-    pebblesInst.instanceMatrix.needsUpdate = true;
-    scene.add(pebblesInst);
+    grassTuftsInst.instanceMatrix.needsUpdate = true;
+    scene.add(grassTuftsInst);
 }
 
 let natureCheckTimer = 0;
@@ -81,35 +97,35 @@ function updateNatureVisibility(dt) {
     natureCheckTimer = 0.5;
 
     let flowersDirty = false;
-    let pebblesDirty = false;
+    let tuftsDirty = false;
 
     for (let i = 0; i < natureProps.length; i++) {
         const p = natureProps[i];
         const shouldHide = state.gridData[p.gx][p.gz] !== null;
         if (shouldHide !== p.hidden) {
             p.hidden = shouldHide;
-            dummy.position.set(p.x, shouldHide ? -5 : 0.08, p.z);
+            dummy.position.set(p.x, shouldHide ? -5 : 0.1, p.z);
             dummy.rotation.set(0, p.rot, 0);
             const s = shouldHide ? 0.001 : p.scale;
-            dummy.scale.set(s, s * 0.7, s);
+            dummy.scale.set(s, s, s);
             dummy.updateMatrix();
 
             if (p.isFlower && flowersInst) {
                 flowersInst.setMatrixAt(p.instIdx, dummy.matrix);
                 flowersDirty = true;
-            } else if (!p.isFlower && pebblesInst) {
-                pebblesInst.setMatrixAt(p.instIdx, dummy.matrix);
-                pebblesDirty = true;
+            } else if (!p.isFlower && grassTuftsInst) {
+                grassTuftsInst.setMatrixAt(p.instIdx, dummy.matrix);
+                tuftsDirty = true;
             }
         }
     }
 
     if (flowersDirty && flowersInst) flowersInst.instanceMatrix.needsUpdate = true;
-    if (pebblesDirty && pebblesInst) pebblesInst.instanceMatrix.needsUpdate = true;
+    if (tuftsDirty && grassTuftsInst) grassTuftsInst.instanceMatrix.needsUpdate = true;
 }
 
 // --- 2. ПОГОДА (Дождь и тёплый листопад) ---
-let weatherMode = 'clear'; // 'clear' | 'rain' | 'leaves'
+let weatherMode = 'clear';
 let weatherTimer = 25;
 
 const RAIN_COUNT = 320;
@@ -251,7 +267,6 @@ function spawnCitizenOnRoad() {
 }
 
 function updateCitizens(dt, isNight) {
-    // Количество гуляющих пропорционально населению (до 18 человек днём, ночью прячутся)
     const desiredCount = isNight ? 0 : Math.min(18, Math.floor(state.resources.civilians * 0.8));
 
     while (citizens.length > desiredCount) {
@@ -280,7 +295,6 @@ function updateCitizens(dt, isNight) {
             const neighbors = getRoadNeighbors(c.curGx, c.curGz);
             if (neighbors.length === 0) continue;
 
-            // Стараемся идти вперёд, а не разворачиваться на месте
             const forward = neighbors.filter(n => !(n.gx === c.prevGx && n.gz === c.prevGz));
             const pool = forward.length > 0 ? forward : neighbors;
             const next = pool[Math.floor(Math.random() * pool.length)];
@@ -297,7 +311,6 @@ function updateCitizens(dt, isNight) {
             c.mesh.position.z += (dz / dist) * c.speed * dt;
             c.mesh.rotation.y = Math.atan2(dx, dz);
 
-            // Лёгкое покачивание шага
             c.walkPhase += dt * 11;
             c.mesh.position.y = 0.05 + Math.abs(Math.sin(c.walkPhase)) * 0.06;
         }
