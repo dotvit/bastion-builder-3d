@@ -44,16 +44,23 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
 
+// Камера: без инерции и с фиксированным углом наклона к земле
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true;
-controls.maxPolarAngle = Math.PI / 2.2;
-controls.minDistance = 10;
-controls.maxDistance = 80;
+controls.enableDamping = false; // Отключаем инерцию (плавное доезжание)
+
+// Фиксируем угол наклона относительно земли (примерно 45-50 градусов, как в изометрии)
+const FIXED_POLAR_ANGLE = Math.PI / 3.2; 
+controls.minPolarAngle = FIXED_POLAR_ANGLE;
+controls.maxPolarAngle = FIXED_POLAR_ANGLE;
+
+controls.minDistance = 12;
+controls.maxDistance = 75;
 controls.mouseButtons = {
     LEFT: THREE.MOUSE.PAN,
     MIDDLE: THREE.MOUSE.DOLLY,
     RIGHT: THREE.MOUSE.ROTATE
 };
+
 
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 
