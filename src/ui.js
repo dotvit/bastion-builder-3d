@@ -11,6 +11,7 @@ import {
     getBuildingRequiredWorkers,
     getBuildingQuota,
     getTowerRequiredGarrison,
+    getBarnBonusMultiplier,
     recruitSoldier,
     recruitArcher
 } from './economy.js';
@@ -48,6 +49,11 @@ export function updateResourceUI() {
     document.getElementById('res-gold').innerText = Math.floor(state.resources.gold);
     document.getElementById('res-wood').innerText = Math.floor(state.resources.wood);
     document.getElementById('res-stone').innerText = Math.floor(state.resources.stone);
+
+    const wheatEl = document.getElementById('res-wheat');
+    if (wheatEl) wheatEl.innerText = `${Math.floor(state.resources.wheat)}/${state.resources.maxGrainStorage}`;
+    const flourEl = document.getElementById('res-flour');
+    if (flourEl) flourEl.innerText = `${Math.floor(state.resources.flour)}/${state.resources.maxGrainStorage}`;
 
     document.getElementById('res-free-pop').innerText = state.resources.freeCivilians;
     document.getElementById('res-pop').innerText = state.resources.civilians;
@@ -251,16 +257,33 @@ export function openUpgradePanel(building) {
         const eff = reqW > 0 ? (curW / reqW) : 1;
 
         if (!hasRoad) {
-            workersEl.innerText = '⚠️ Нет дороги к Ратуше (повозки стоят!)';
+            workersEl.innerText = '⚠️ Нет дороги к Ратуше!';
             workersEl.style.color = '#d32f2f';
         } else {
             workersEl.innerText = curW < reqW
                 ? `⚠️ Рабочие: ${curW}/${reqW} (не хватает людей!)`
-                : `👷 Рабочие: ${curW}/${reqW} (повозки в пути)`;
+                : `👷 Рабочие: ${curW}/${reqW} (активно)`;
             workersEl.style.color = curW < reqW ? '#d32f2f' : '#2e7d32';
         }
 
-        if (cfg.income.wood) {
+        if (building.type === 'barn') {
+            const cap = cfg.baseStorage + (building.level - 1) * cfg.storagePerLvl;
+            const bonusPct = Math.round((0.2 + (building.level - 1) * 0.05) * 100);
+            statEl.innerText = `Склад зерна: +${cap} ед. | Бонус фермам рядом: +${bonusPct}%`;
+            nextEl.innerText = `После апгрейда: +${cap + cfg.storagePerLvl} склада, +${bonusPct + 5}% бонус`;
+        } else if (cfg.income.wheat) {
+            const agroMult = getBarnBonusMultiplier(building);
+            statEl.innerText = `Урожай пшеницы: +${(cfg.income.wheat * curMult * eff * agroMult).toFixed(1)} 🌾/сек`;
+            nextEl.innerText = `Макс. на след. ур: +${(cfg.income.wheat * nextMult * agroMult).toFixed(1)} 🌾/сек`;
+        } else if (cfg.income.flour) {
+            const agroMult = getBarnBonusMultiplier(building);
+            statEl.innerText = `Помол муки (из 🌾): +${(cfg.income.flour * curMult * eff * agroMult).toFixed(1)} 🥡/сек`;
+            nextEl.innerText = `Макс. на след. ур: +${(cfg.income.flour * nextMult * agroMult).toFixed(1)} 🥡/сек`;
+        } else if (building.type === 'bakery') {
+            const agroMult = getBarnBonusMultiplier(building);
+            statEl.innerText = `Выпечка хлеба (из 🥡): +${(cfg.income.gold * curMult * eff * agroMult).toFixed(1)} 🪙/сек`;
+            nextEl.innerText = `Макс. на след. ур: +${(cfg.income.gold * nextMult * agroMult).toFixed(1)} 🪙/сек`;
+        } else if (cfg.income.wood) {
             statEl.innerText = `Добыча: +${(cfg.income.wood * curMult * eff).toFixed(1)} 🪵/сек`;
             nextEl.innerText = `Макс. на след. ур: +${(cfg.income.wood * nextMult).toFixed(1)} 🪵/сек`;
         } else if (cfg.income.stone) {
