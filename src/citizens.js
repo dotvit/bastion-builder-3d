@@ -4,7 +4,6 @@ import { state, gridToWorld } from './state.js';
 import { scene } from './scene.js';
 
 const citizens = [];
-
 const MALE_OUTFITS   = [0x1565c0, 0x2e7d32, 0x5d4037, 0x37474f, 0x6a1b9a];
 const FEMALE_OUTFITS = [0xc62828, 0xd81b60, 0xef6c00, 0x00838f, 0x8e24aa];
 const CHILD_OUTFITS  = [0xffb300, 0x43a047, 0x039be5, 0xf4511e];
@@ -21,9 +20,8 @@ const CANE_MAT   = new THREE.MeshLambertMaterial({ color: 0x4e342e });
 
 function createRealisticCitizenMesh() {
     const group = new THREE.Group();
-
     const rollAge = Math.random();
-    const age = rollAge < 0.20 ? 'child' : (rollAge > 0.82 ? 'elder' : 'adult');
+    const age = rollAge < 0.22 ? 'child' : (rollAge > 0.80 ? 'elder' : 'adult');
     const isFemale = Math.random() < 0.5;
 
     let palette = isFemale ? FEMALE_OUTFITS : MALE_OUTFITS;
@@ -34,67 +32,61 @@ function createRealisticCitizenMesh() {
         color: palette[Math.floor(Math.random() * palette.length)]
     });
 
-    // Ноги (для анимации шага)
-    const legGeo = new THREE.BoxGeometry(0.045, 0.18, 0.05);
+    const legGeo = new THREE.BoxGeometry(0.055, 0.22, 0.06);
     const leftLeg = new THREE.Mesh(legGeo, isFemale ? SKIN_MAT : PANTS_MAT);
-    leftLeg.position.set(-0.04, 0.09, 0);
+    leftLeg.position.set(-0.05, 0.11, 0);
     const rightLeg = new THREE.Mesh(legGeo, isFemale ? SKIN_MAT : PANTS_MAT);
-    rightLeg.position.set(0.04, 0.09, 0);
+    rightLeg.position.set(0.05, 0.11, 0);
 
-    // Торс: платье с передником у женщин или кафтан с поясом у мужчин
     let torso;
     if (isFemale) {
-        torso = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.115, 0.26, 8), clothMat);
-        torso.position.y = 0.28;
-        const apron = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.11, 0.22, 8, 1, false, -0.7, 1.4), APRON_MAT);
-        apron.position.y = 0.27;
+        torso = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.145, 0.32, 8), clothMat);
+        torso.position.y = 0.34;
+        const apron = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.14, 0.26, 8, 1, false, -0.75, 1.5), APRON_MAT);
+        apron.position.y = 0.33;
         group.add(apron);
     } else {
-        torso = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.25, 8), clothMat);
-        torso.position.y = 0.28;
-        const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.087, 0.087, 0.035, 8), BELT_MAT);
-        belt.position.y = 0.21;
+        torso = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.105, 0.31, 8), clothMat);
+        torso.position.y = 0.34;
+        const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.108, 0.108, 0.04, 8), BELT_MAT);
+        belt.position.y = 0.25;
         group.add(belt);
     }
     torso.castShadow = true;
 
-    // Руки
-    const armGeo = new THREE.BoxGeometry(0.036, 0.18, 0.036);
+    const armGeo = new THREE.BoxGeometry(0.045, 0.22, 0.045);
     const leftArm = new THREE.Mesh(armGeo, clothMat);
-    leftArm.position.set(-0.095, 0.29, 0);
+    leftArm.position.set(-0.115, 0.35, 0);
     const rightArm = new THREE.Mesh(armGeo, clothMat);
-    rightArm.position.set(0.095, 0.29, 0);
+    rightArm.position.set(0.115, 0.35, 0);
 
-    // Голова и причёска / головной убор
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 8), SKIN_MAT);
-    head.position.y = 0.47;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), SKIN_MAT);
+    head.position.y = 0.57;
 
     const hairMat = age === 'elder' ? HAIR_GRAY : (Math.random() > 0.4 ? HAIR_DARK : HAIR_BLOND);
-    const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.072, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
-    hairCap.position.y = 0.475;
+    const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+    hairCap.position.y = 0.575;
     group.add(hairCap);
 
     if (isFemale) {
-        const bun = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), hairMat);
-        bun.position.set(0, 0.49, -0.068);
+        const bun = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 6), hairMat);
+        bun.position.set(0, 0.59, -0.085);
         group.add(bun);
     }
 
-    // Пожилым горожанам добавляем трость
     if (age === 'elder') {
-        const cane = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.26, 5), CANE_MAT);
-        cane.position.set(0.11, 0.13, 0.05);
+        const cane = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.32, 5), CANE_MAT);
+        cane.position.set(0.135, 0.16, 0.06);
         group.add(cane);
     }
 
     group.add(leftLeg, rightLeg, torso, leftArm, rightArm, head);
 
-    const scale = age === 'child' ? 0.68 : (age === 'elder' ? 0.93 : (isFemale ? 0.95 : 1.02));
+    const scale = age === 'child' ? 0.78 : (age === 'elder' ? 1.06 : (isFemale ? 1.1 : 1.18));
     group.scale.set(scale, scale, scale);
 
     const baseSpeed = age === 'child' ? 1.85 : (age === 'elder' ? 0.95 : 1.38);
     group.userData = { leftLeg, rightLeg, leftArm, rightArm };
-
     return { mesh: group, speed: baseSpeed + Math.random() * 0.2 };
 }
 
@@ -124,7 +116,6 @@ function getSidewalkPoint(fromGx, fromGz, toGx, toGz) {
 function spawnCitizenOnRoad() {
     const roadCells = state.buildingsList.filter(b => b.type === 'road');
     if (roadCells.length < 2) return;
-
     const start = roadCells[Math.floor(Math.random() * roadCells.length)];
     const neighbors = getRoadNeighbors(start.gx, start.gz);
     if (neighbors.length === 0) return;
@@ -151,16 +142,13 @@ function spawnCitizenOnRoad() {
 
 export function updateCitizens(dt, isNight) {
     const desiredCount = isNight ? 0 : Math.min(22, Math.floor(state.resources.civilians * 0.85));
-
     while (citizens.length > desiredCount) {
         const rem = citizens.pop();
         scene.remove(rem.mesh);
     }
-
     if (citizens.length < desiredCount && Math.random() < 0.06) {
         spawnCitizenOnRoad();
     }
-
     for (let i = citizens.length - 1; i >= 0; i--) {
         const c = citizens[i];
         const cell = state.gridData[c.curGx]?.[c.curGz];
@@ -169,19 +157,15 @@ export function updateCitizens(dt, isNight) {
             citizens.splice(i, 1);
             continue;
         }
-
         const dx = c.targetPos.x - c.mesh.position.x;
         const dz = c.targetPos.z - c.mesh.position.z;
         const dist = Math.hypot(dx, dz);
-
         if (dist < 0.12) {
             const neighbors = getRoadNeighbors(c.curGx, c.curGz);
             if (neighbors.length === 0) continue;
-
             const forward = neighbors.filter(n => !(n.gx === c.prevGx && n.gz === c.prevGz));
             const pool = forward.length > 0 ? forward : neighbors;
             const next = pool[Math.floor(Math.random() * pool.length)];
-
             c.targetPos.copy(getSidewalkPoint(c.curGx, c.curGz, next.gx, next.gz));
             c.prevGx = c.curGx;
             c.prevGz = c.curGz;
@@ -191,7 +175,6 @@ export function updateCitizens(dt, isNight) {
             c.mesh.position.x += (dx / dist) * c.speed * dt;
             c.mesh.position.z += (dz / dist) * c.speed * dt;
             c.mesh.rotation.y = Math.atan2(dx, dz);
-
             c.walkPhase += dt * (8 * c.speed);
             const swing = Math.sin(c.walkPhase) * 0.45;
             const { leftLeg, rightLeg, leftArm, rightArm } = c.mesh.userData;
