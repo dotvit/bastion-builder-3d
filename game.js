@@ -8,8 +8,8 @@ import { generateEnemyLairs, updateCombat, updateGoalBanner } from './src/combat
 import { updateTransport } from './src/transport.js';
 
 function initGreatMonument() {
-    const gx = 19;
-    const gz = 19;
+    const gx = 22;
+    const gz = 22;
     const mesh = createMonumentMesh(0);
     const pos = gridToWorld(gx, gz, 3, 3);
     mesh.position.set(pos.x, 0, pos.z);
