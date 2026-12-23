@@ -13,8 +13,7 @@ const MAT = {
     rock:        new THREE.MeshLambertMaterial({ color: 0x757575 }),
     stoneDark:   new THREE.MeshLambertMaterial({ color: 0x546e7a }),
     stoneLight:  new THREE.MeshLambertMaterial({ color: 0xb0bec5 }),
-    road:        new THREE.MeshLambertMaterial({ color: 0x8d99ae }),
-    curb:        new THREE.MeshLambertMaterial({ color: 0x5c677d }),
+    dirtEdge:    new THREE.MeshLambertMaterial({ color: 0x6d5c4d }),
     wall:        new THREE.MeshLambertMaterial({ color: 0x90a4ae }),
     wallTrim:    new THREE.MeshLambertMaterial({ color: 0x455a64 }),
     towerBase:   new THREE.MeshLambertMaterial({ color: 0x78909c }),
@@ -118,6 +117,67 @@ export function updateProceduralAnimations(dt) {
         }
     }
 }
+function createCobbleMaterial() {
+    const size = 128;
+    const cCanvas = document.createElement('canvas');
+    cCanvas.width = size;
+    cCanvas.height = size;
+    const ctx = cCanvas.getContext('2d');
+
+    const bCanvas = document.createElement('canvas');
+    bCanvas.width = size;
+    bCanvas.height = size;
+    const bCtx = bCanvas.getContext('2d');
+
+    ctx.fillStyle = '#5d534a';
+    ctx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = '#303030';
+    bCtx.fillRect(0, 0, size, size);
+
+    const stoneColors = ['#9aa5b1', '#829ab1', '#a39e93', '#7b8794', '#b0a99f'];
+    const rows = 4;
+    const cols = 4;
+    const cellW = size / cols;
+    const cellH = size / rows;
+
+    for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+            const offsetX = (r % 2) * (cellW * 0.45);
+            const cx = ((c * cellW + offsetX) % size) + cellW * 0.1;
+            const cy = r * cellH + cellH * 0.12;
+            const w = cellW * 0.78;
+            const h = cellH * 0.74;
+
+            ctx.fillStyle = stoneColors[(r * 3 + c) % stoneColors.length];
+            ctx.beginPath();
+            ctx.roundRect(cx, cy, w, h, 5);
+            ctx.fill();
+
+            bCtx.fillStyle = '#dcdcdc';
+            bCtx.beginPath();
+            bCtx.roundRect(cx, cy, w, h, 5);
+            bCtx.fill();
+        }
+    }
+
+    const map = new THREE.CanvasTexture(cCanvas);
+    map.wrapS = THREE.RepeatWrapping;
+    map.wrapT = THREE.RepeatWrapping;
+
+    const bumpMap = new THREE.CanvasTexture(bCanvas);
+    bumpMap.wrapS = THREE.RepeatWrapping;
+    bumpMap.wrapT = THREE.RepeatWrapping;
+
+    return new THREE.MeshStandardMaterial({
+        map,
+        bumpMap,
+        bumpScale: 0.14,
+        roughness: 0.85
+    });
+}
+
+const COBBLE_MAT = createCobbleMaterial();
+
 function isRoadAt(gx, gz) {
     if (gx < 0 || gx >= MAX_GRID || gz < 0 || gz >= MAX_GRID) return false;
     const cell = state.gridData[gx][gz];
@@ -128,10 +188,10 @@ export function createRoadMesh(gx, gz) {
     const group = new THREE.Group();
     const s = CELL_SIZE;
 
-    const base = new THREE.Mesh(new THREE.BoxGeometry(s, 0.1, s), MAT.road);
-    base.position.y = 0.05;
-    base.receiveShadow = true;
-    group.add(base);
+    const dirtBed = new THREE.Mesh(new THREE.BoxGeometry(s, 0.05, s), MAT.dirtEdge);
+    dirtBed.position.y = 0.025;
+    dirtBed.receiveShadow = true;
+    group.add(dirtBed);
 
     const n = isRoadAt(gx, gz - 1);
     const south = isRoadAt(gx, gz + 1);
@@ -139,34 +199,43 @@ export function createRoadMesh(gx, gz) {
     const e = isRoadAt(gx + 1, gz);
     const neighbors = (n ? 1 : 0) + (south ? 1 : 0) + (w ? 1 : 0) + (e ? 1 : 0);
 
-    const curbH = 0.16;
-    const curbT = 0.16;
-    if (!n) {
-        const c = new THREE.Mesh(new THREE.BoxGeometry(s, curbH, curbT), MAT.curb);
-        c.position.set(0, curbH / 2, -s / 2 + curbT / 2);
-        group.add(c);
+    const roadW = s * 0.68;
+    const center = new THREE.Mesh(new THREE.BoxGeometry(roadW, 0.09, roadW), COBBLE_MAT);
+    center.position.y = 0.045;
+    center.receiveShadow = true;
+    group.add(center);
+
+    const armLen = (s - roadW) / 2;
+    if (n) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(roadW, 0.09, armLen), COBBLE_MAT);
+        arm.position.set(0, 0.045, -(roadW / 2 + armLen / 2));
+        arm.receiveShadow = true;
+        group.add(arm);
     }
-    if (!south) {
-        const c = new THREE.Mesh(new THREE.BoxGeometry(s, curbH, curbT), MAT.curb);
-        c.position.set(0, curbH / 2, s / 2 - curbT / 2);
-        group.add(c);
+    if (south) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(roadW, 0.09, armLen), COBBLE_MAT);
+        arm.position.set(0, 0.045, roadW / 2 + armLen / 2);
+        arm.receiveShadow = true;
+        group.add(arm);
     }
-    if (!w) {
-        const c = new THREE.Mesh(new THREE.BoxGeometry(curbT, curbH, s), MAT.curb);
-        c.position.set(-s / 2 + curbT / 2, curbH / 2, 0);
-        group.add(c);
+    if (w) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(armLen, 0.09, roadW), COBBLE_MAT);
+        arm.position.set(-(roadW / 2 + armLen / 2), 0.045, 0);
+        arm.receiveShadow = true;
+        group.add(arm);
     }
-    if (!e) {
-        const c = new THREE.Mesh(new THREE.BoxGeometry(curbT, curbH, s), MAT.curb);
-        c.position.set(s / 2 - curbT / 2, curbH / 2, 0);
-        group.add(c);
+    if (e) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(armLen, 0.09, roadW), COBBLE_MAT);
+        arm.position.set(roadW / 2 + armLen / 2, 0.045, 0);
+        arm.receiveShadow = true;
+        group.add(arm);
     }
 
     if (neighbors >= 3) {
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 1.4, 6), MAT.timber);
-        pole.position.set(s * 0.36, 0.7, s * 0.36);
+        pole.position.set(s * 0.38, 0.7, s * 0.38);
         const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.25, 0.22), MAT.windowOn);
-        lamp.position.set(s * 0.36, 1.45, s * 0.36);
+        lamp.position.set(s * 0.38, 1.45, s * 0.38);
         group.add(pole, lamp);
     }
 
@@ -225,7 +294,6 @@ export function updateHealthBar(hpBar, ratio, camera) {
 
     if (camera) hpBar.quaternion.copy(camera.quaternion);
 }
-
 export function createResourceMesh(resType) {
     const group = new THREE.Group();
     if (resType === 'forest') {
@@ -275,6 +343,7 @@ export function generateMapResources() {
         });
     });
 }
+
 export function createLairMesh() {
     const group = new THREE.Group();
     const base = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.9, 1.6, 6), MAT.lairBase);
@@ -351,7 +420,23 @@ function createPitchedRoof(w, d, height, mat) {
     return mesh;
 }
 
-function buildHouseCozy(width, depth) {
+function getRotationFacingRoad(gx, gz, w, h) {
+    for (let x = gx; x < gx + w; x++) {
+        if (isRoadAt(x, gz + h)) return 0;
+    }
+    for (let x = gx; x < gx + w; x++) {
+        if (isRoadAt(x, gz - 1)) return Math.PI;
+    }
+    for (let z = gz; z < gz + h; z++) {
+        if (isRoadAt(gx + w, z)) return Math.PI / 2;
+    }
+    for (let z = gz; z < gz + h; z++) {
+        if (isRoadAt(gx - 1, z)) return -Math.PI / 2;
+    }
+    return 0;
+}
+
+function buildHouseCozy(width, depth, gx, gz, cellW, cellH) {
     const group = new THREE.Group();
     const roofMat = MAT.houseRoofs[Math.floor(Math.random() * MAT.houseRoofs.length)];
     const w = width * 0.76;
@@ -402,10 +487,9 @@ function buildHouseCozy(width, depth) {
     barrel.castShadow = true;
 
     group.add(plinth, walls, belt, roof, door, porch, frame, winFront, winSide, chimney, bush1, barrel);
-    group.rotation.y = (Math.floor(Math.random() * 4) * Math.PI) / 2;
+    group.rotation.y = getRotationFacingRoad(gx, gz, cellW, cellH);
     return group;
 }
-
 function buildFarmCozy(width, depth) {
     const group = new THREE.Group();
     const base = new THREE.Mesh(new THREE.BoxGeometry(width, 0.18, depth), MAT.soil);
@@ -450,6 +534,7 @@ function buildFarmCozy(width, depth) {
     animatedParts.push({ obj: bladesPivot, axis: 'z', speed: 1.5 });
     return group;
 }
+
 function buildSawmillCozy(width, depth) {
     const group = new THREE.Group();
     const deck = new THREE.Mesh(new THREE.BoxGeometry(width, 0.18, depth), MAT.plank);
@@ -532,14 +617,13 @@ function buildTowerCozy() {
     group.userData.guardMesh = guard;
     return group;
 }
-
 export function createBuildingMesh(type, w, h, gx = 0, gz = 0) {
     const width = w * CELL_SIZE - 0.15;
     const depth = h * CELL_SIZE - 0.15;
     const group = new THREE.Group();
 
     if (type === 'road') return createRoadMesh(gx, gz);
-    if (type === 'house') return buildHouseCozy(width, depth);
+    if (type === 'house') return buildHouseCozy(width, depth, gx, gz, w, h);
     if (type === 'farm') return buildFarmCozy(width, depth);
     if (type === 'sawmill') return buildSawmillCozy(width, depth);
     if (type === 'tower') return buildTowerCozy();
