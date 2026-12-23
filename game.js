@@ -172,7 +172,7 @@ scene.add(ambientLight);
 const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
 dirLight.position.set(30, 50, 20);
 dirLight.castShadow = true;
-dirLight.shadow.mapSize.set(2048, 2048);
+dirLight.shadow.mapSize.set(1024, 1024);
 scene.add(dirLight);
 // --- СОЗДАНИЕ ЗЕМЛИ И СЕТКИ ---
 const totalWorldSize = MAX_GRID * CELL_SIZE;
