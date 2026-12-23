@@ -1,23 +1,50 @@
-import { state } from './src/state.js';
+import { state, gridToWorld } from './src/state.js';
 import { scene, camera, renderer, controls, updateUnlockedBorder } from './src/scene.js';
-import { generateMapResources } from './src/meshes.js';
+import { generateMapResources, createMonumentMesh } from './src/meshes.js';
 import { tickEconomy, tickPopulationGrowth } from './src/economy.js';
 import { updateResourceUI, openUpgradePanel, updateActionButtonState, updateRecruitButtonState, initUIEvents } from './src/ui.js';
 import { updatePreviewGeometry, resetToSelectTool, initInputEvents } from './src/input.js';
-import { updateCombat } from './src/combat.js';
+import { generateEnemyLairs, updateCombat, updateGoalBanner } from './src/combat.js';
+import { updateTransport } from './src/transport.js';
 
-// Инициализация мира и интерфейса
+function initGreatMonument() {
+    const gx = 19;
+    const gz = 19;
+    const mesh = createMonumentMesh(0);
+    const pos = gridToWorld(gx, gz, 3, 3);
+    mesh.position.set(pos.x, 0, pos.z);
+    scene.add(mesh);
+
+    const monumentObj = {
+        isMonument: true,
+        type: 'monument',
+        stage: 0,
+        gx, gz,
+        w: 3, h: 3,
+        mesh
+    };
+    state.monument = monumentObj;
+    state.buildingsList.push(monumentObj);
+
+    for (let x = gx; x < gx + 3; x++) {
+        for (let z = gz; z < gz + 3; z++) {
+            state.gridData[x][z] = monumentObj;
+        }
+    }
+}
+
 updateUnlockedBorder();
+initGreatMonument();
 generateMapResources();
+generateEnemyLairs();
 updateResourceUI();
+updateGoalBanner();
 
 initUIEvents(updatePreviewGeometry, resetToSelectTool);
 initInputEvents();
 
-// Предварительная компиляция шейдеров
 renderer.compile(scene, camera);
 
-// Таймер роста населения в Ратуше и автонайма (раз в 3 сек)
 setInterval(() => {
     if (tickPopulationGrowth()) {
         updateResourceUI();
@@ -25,18 +52,16 @@ setInterval(() => {
     }
 }, 3000);
 
-// Таймер экономики (раз в 1 сек)
 setInterval(() => {
     if (tickEconomy()) {
         updateResourceUI();
-        if (state.selectedBuilding) {
-            updateActionButtonState();
-            updateRecruitButtonState();
-        }
+    }
+    if (state.selectedBuilding) {
+        updateActionButtonState();
+        updateRecruitButtonState();
     }
 }, 1000);
 
-// Главный цикл отрисовки и боя
 let lastTime = performance.now();
 
 function animate(now) {
@@ -44,6 +69,7 @@ function animate(now) {
     const dt = Math.min((now - lastTime) / 1000, 0.1);
     lastTime = now;
 
+    updateTransport(dt);
     updateCombat(dt);
     controls.update();
     renderer.render(scene, camera);
