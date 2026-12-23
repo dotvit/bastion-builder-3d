@@ -7,7 +7,7 @@ const CELL_SIZE = 2;
 let unlockedRadius = 10;
 
 const gridData = Array.from({ length: MAX_GRID }, () => Array(MAX_GRID).fill(null));
-let currentTool = { type: 'road', w: 1, h: 1 };
+let currentTool = { type: 'select', w: 1, h: 1 };
 
 // --- ИНИЦИАЛИЗАЦИЯ СЦЕНЫ ---
 const scene = new THREE.Scene();
@@ -22,7 +22,7 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
 
-// Камера: ЛКМ — вращение, ПКМ — перетаскивание, Колесо — зум
+// Камера: ЛКМ — перетаскивание, ПКМ — вращение, Колесо — зум
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI / 2.2;
@@ -33,6 +33,9 @@ controls.mouseButtons = {
     MIDDLE: THREE.MOUSE.DOLLY,
     RIGHT: THREE.MOUSE.ROTATE
 };
+
+// Отключаем стандартное контекстное меню браузера при правом клике
+renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // Освещение
 const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
@@ -80,6 +83,10 @@ previewMesh.visible = false;
 scene.add(previewMesh);
 
 function updatePreviewGeometry() {
+    if (currentTool.type === 'select') {
+        previewMesh.visible = false;
+        return;
+    }
     previewMesh.geometry.dispose();
     const width = currentTool.w * CELL_SIZE;
     const depth = currentTool.h * CELL_SIZE;
@@ -88,6 +95,14 @@ function updatePreviewGeometry() {
 }
 updatePreviewGeometry();
 
+// Функция сброса инструмента в режим "Выбор"
+function resetToSelectTool() {
+    currentTool = { type: 'select', w: 1, h: 1 };
+    previewMesh.visible = false;
+    document.querySelectorAll('.build-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.type === 'select');
+    });
+}
 // --- ЛОГИКА КООРДИНАТ И ПРОВЕРОК ---
 const raycaster = new THREE.Raycaster();
 const mouse = new THREE.Vector2();
@@ -183,6 +198,11 @@ window.addEventListener('pointermove', (e) => {
         const { gx, gz } = worldToGrid(pt.x, pt.z);
         hoverGridPos = { gx, gz };
 
+        if (currentTool.type === 'select') {
+            previewMesh.visible = false;
+            return;
+        }
+
         const worldPos = gridToWorld(gx, gz, currentTool.w, currentTool.h);
         const height = currentTool.type === 'road' ? 0.2 : (currentTool.w * 1.5);
 
@@ -206,10 +226,20 @@ window.addEventListener('pointerdown', (e) => {
 });
 
 window.addEventListener('pointerup', (e) => {
-    if (e.button !== 0 || e.target.tagName === 'BUTTON' || !hoverGridPos) return;
+    if (e.target.tagName === 'BUTTON') return;
 
     const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
     if (dist > 5) return;
+
+    // Быстрый клик ПКМ отменяет режим строительства/сноса
+    if (e.button === 2) {
+        if (currentTool.type !== 'select') {
+            resetToSelectTool();
+        }
+        return;
+    }
+
+    if (e.button !== 0 || !hoverGridPos || currentTool.type === 'select') return;
 
     const { gx, gz } = hoverGridPos;
 
@@ -248,6 +278,11 @@ window.addEventListener('pointerup', (e) => {
 // --- УПРАВЛЕНИЕ ИНТЕРФЕЙСОМ ---
 document.querySelectorAll('.build-btn').forEach(btn => {
     btn.addEventListener('click', () => {
+        if (btn.classList.contains('active') && btn.dataset.type !== 'select') {
+            resetToSelectTool();
+            return;
+        }
+
         document.querySelectorAll('.build-btn').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
         currentTool = {
