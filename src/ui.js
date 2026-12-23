@@ -3,6 +3,7 @@ import { CELL_SIZE, BUILDING_CONFIG, RECRUIT_GOLD_COST, MAX_GRID } from './confi
 import { state, gridToWorld, hasEnoughResources, getUpgradeCost, getBuildingMaxHp } from './state.js';
 import { scene, updateUnlockedBorder } from './scene.js';
 import { applyBuildingVisualTier } from './meshes.js';
+import { setBuildingBrokenState } from './combat.js';
 import {
     recalculatePopulation,
     getBuildingHousing,
@@ -20,6 +21,15 @@ function formatCostText(cost) {
     if (cost.wood > 0) parts.push(`${cost.wood}🪵`);
     if (cost.stone > 0) parts.push(`${cost.stone}🪨`);
     return parts.join(' ');
+}
+
+function getRepairCost(building) {
+    const base = BUILDING_CONFIG[building.type].cost;
+    return {
+        gold: Math.ceil(base.gold * 0.25),
+        wood: Math.ceil(base.wood * 0.25),
+        stone: Math.ceil(base.stone * 0.25)
+    };
 }
 
 export function updateResourceUI() {
@@ -46,6 +56,24 @@ export function updateRecruitButtonState() {
     btn.disabled = !canRecruit;
 }
 
+export function updateActionButtonState() {
+    const b = state.selectedBuilding;
+    const upgBtn = document.getElementById('btn-upgrade');
+    if (!b || !upgBtn) return;
+
+    if (b.isBroken) {
+        const repCost = getRepairCost(b);
+        upgBtn.classList.add('repair-mode');
+        upgBtn.innerText = `🔧 Починить (${formatCostText(repCost)})`;
+        upgBtn.disabled = !hasEnoughResources(repCost);
+    } else {
+        const upgCost = getUpgradeCost(b);
+        upgBtn.classList.remove('repair-mode');
+        upgBtn.innerText = `Улучшить (${formatCostText(upgCost)})`;
+        upgBtn.disabled = !hasEnoughResources(upgCost);
+    }
+}
+
 export function closeUpgradePanel() {
     state.selectedBuilding = null;
     document.getElementById('upgrade-panel').classList.add('hidden');
@@ -54,7 +82,6 @@ export function closeUpgradePanel() {
         selectionBox = null;
     }
 }
-
 export function openUpgradePanel(building) {
     state.selectedBuilding = building;
     recalculatePopulation();
@@ -66,7 +93,7 @@ export function openUpgradePanel(building) {
     const boxW = building.w * CELL_SIZE;
     const boxD = building.h * CELL_SIZE;
     const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(boxW, 0.3, boxD));
-    selectionBox = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x00e5ff }));
+    selectionBox = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: building.isBroken ? 0xff9800 : 0x00e5ff }));
     const worldPos = gridToWorld(building.gx, building.gz, building.w, building.h);
     selectionBox.position.set(worldPos.x, 0.15, worldPos.z);
     scene.add(selectionBox);
@@ -81,16 +108,25 @@ export function openUpgradePanel(building) {
     const nextEl = document.getElementById('upg-next');
     document.getElementById('barracks-controls').classList.toggle('hidden', building.type !== 'barracks');
 
+    if (building.isBroken) {
+        document.getElementById('barracks-controls').classList.add('hidden');
+        workersEl.innerText = '🔥 ЗДАНИЕ ПОВРЕЖДЕНО ВРАГАМИ';
+        workersEl.style.color = '#d32f2f';
+        statEl.innerText = 'Работа остановлена до ремонта';
+        nextEl.innerText = `Уровень (${building.level}) сохранится после починки`;
+        updateActionButtonState();
+        return;
+    }
+
     const curMult = 1 + (building.level - 1) * 0.25;
     const nextMult = 1 + building.level * 0.25;
 
     if (building.type === 'barracks') {
         const curQ = getBuildingQuota(building);
-        const nextQ = curQ + cfg.quotaPerLvl;
         workersEl.innerText = `Квоты армии: +${curQ} бойцов`;
         workersEl.style.color = '#1565c0';
         statEl.innerText = `Общий лимит армии: ${state.resources.soldiers} / ${state.resources.maxArmyQuota}`;
-        nextEl.innerText = `После апгрейда: +${nextQ} квот`;
+        nextEl.innerText = `После апгрейда: +${curQ + cfg.quotaPerLvl} квот`;
         document.getElementById('chk-auto-recruit').checked = state.autoRecruitEnabled;
         updateRecruitButtonState();
     } else if (building.type === 'tower') {
@@ -137,10 +173,7 @@ export function openUpgradePanel(building) {
         nextEl.innerText = `Прочность: ${getBuildingMaxHp(building)} HP`;
     }
 
-    const upgCost = getUpgradeCost(building);
-    const upgBtn = document.getElementById('btn-upgrade');
-    upgBtn.innerText = `Улучшить (${formatCostText(upgCost)})`;
-    upgBtn.disabled = !hasEnoughResources(upgCost);
+    updateActionButtonState();
 }
 
 export function initUIEvents(onToolSelected, onToolReset) {
@@ -160,6 +193,21 @@ export function initUIEvents(onToolSelected, onToolReset) {
     document.getElementById('btn-upgrade').addEventListener('click', () => {
         const b = state.selectedBuilding;
         if (!b) return;
+
+        if (b.isBroken) {
+            const repCost = getRepairCost(b);
+            if (!hasEnoughResources(repCost)) return;
+
+            state.resources.gold -= repCost.gold;
+            state.resources.wood -= repCost.wood;
+            state.resources.stone -= repCost.stone;
+            b.hp = getBuildingMaxHp(b);
+            setBuildingBrokenState(b, false);
+            updateResourceUI();
+            openUpgradePanel(b);
+            return;
+        }
+
         const cost = getUpgradeCost(b);
         if (!hasEnoughResources(cost)) return;
 
