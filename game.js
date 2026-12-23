@@ -1,6 +1,6 @@
 import { state, gridToWorld } from './src/state.js';
-import { scene, camera, renderer, controls, updateUnlockedBorder } from './src/scene.js';
-import { generateMapResources, createMonumentMesh, updateProceduralAnimations } from './src/meshes.js';
+import { scene, camera, renderer, controls, updateUnlockedBorder, updateClouds, updateDayNightCycle } from './src/scene.js';
+import { generateMapResources, createMonumentMesh, updateProceduralAnimations, setCityLightsLit } from './src/meshes.js';
 import { tickEconomy, tickPopulationGrowth } from './src/economy.js';
 import { updateResourceUI, openUpgradePanel, updateActionButtonState, updateRecruitButtonState, initUIEvents } from './src/ui.js';
 import { updatePreviewGeometry, resetToSelectTool, initInputEvents } from './src/input.js';
@@ -69,6 +69,8 @@ function animate(now) {
     const dt = Math.min((now - lastTime) / 1000, 0.1);
     lastTime = now;
 
+    updateDayNightCycle(dt, setCityLightsLit);
+    updateClouds(dt);
     updateProceduralAnimations(dt);
     updateTransport(dt);
     updateCombat(dt);
