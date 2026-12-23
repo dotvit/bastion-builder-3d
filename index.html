@@ -20,7 +20,7 @@
             <div class="stat">🪙 <span id="res-gold">350</span></div>
             <div class="stat">🪵 <span id="res-wood">250</span></div>
             <div class="stat">🪨 <span id="res-stone">120</span></div>
-            <div class="stat">🌾 <span id="res-wheat">0</span> | 🥡 <span id="res-flour">0</span></div>
+            <div class="stat">🌾 <span id="res-wheat">0</span> | 🥡 <span id="res-flour">0</span> | 🥖 <span id="res-bread">0</span></div>
             <div class="stat">👥 Люди: <span id="res-free-pop">0</span> своб. | <span id="res-pop">0</span>/<span id="res-max-pop">0</span></div>
             <div class="stat">⚔️ Армия: 🛡️<span id="res-soldiers">0</span> 🏹<span id="res-archers">0</span> / <span id="res-max-soldiers">0</span></div>
             <div class="stat">🗺️ <span id="zone-size">24x24</span></div>
@@ -45,7 +45,7 @@
 
             <div id="barracks-controls" class="hidden">
                 <button type="button" id="btn-recruit">🛡️ Стражник (15🪙 + 1👥)</button>
-                <button type="button" id="btn-recruit-archer">🏹 Лучник (20🪙 + 1👥)</button>
+                <button type="button" id="btn-recruit-archer">🏹 Лучник (20🪙 + 5🥖 + 1👥)</button>
                 <button type="button" id="btn-attack-lair">⚔️ Атаковать логово!</button>
                 <label class="auto-recruit-label">
                     <input type="checkbox" id="chk-auto-recruit"> Автонаём стражников на башни
@@ -76,8 +76,8 @@
         <button type="button" class="build-btn delete-mode" data-type="delete" data-w="1" data-h="1">Снести</button>
     </div>
 
-    <div id="hint">Постройте Склад (2×2) для приёма ресурсов! Цепочка: Поле → Мельница → Амбар → Пекарня → Склад.</div>
+    <div id="hint">Выпекайте хлеб (Поле → Мельница → Амбар → Пекарня → Склад), чтобы нанимать Лучников!</div>
 
-    <script type="module" src="game.js?v=20"></script>
+    <script type="module" src="game.js?v=22"></script>
 </body>
 </html>
