@@ -1,5 +1,6 @@
 import { BUILDING_CONFIG, RECRUIT_GOLD_COST } from './config.js';
 import { state } from './state.js';
+import { spawnResourceCart } from './transport.js';
 
 export function getBuildingHousing(b) {
     if (b.isBroken) return 0;
@@ -89,18 +90,42 @@ export function tickEconomy() {
     let changed = false;
 
     state.buildingsList.forEach(b => {
-        if (b.isBroken) return;
+        if (b.isBroken || b.isMonument) return;
         const cfg = BUILDING_CONFIG[b.type];
         const inc = cfg.income;
         const mult = 1 + (b.level - 1) * 0.25;
 
         const reqW = getBuildingRequiredWorkers(b);
         const eff = reqW > 0 ? ((b.assignedWorkers || 0) / reqW) : 1;
+        if (eff <= 0) return;
 
-        if (eff > 0) {
-            if (inc.gold) { state.resources.gold += inc.gold * mult * eff; changed = true; }
-            if (inc.wood) { state.resources.wood += inc.wood * mult * eff; changed = true; }
-            if (inc.stone) { state.resources.stone += inc.stone * mult * eff; changed = true; }
+        // Ратуша сама является главным складом, её доход зачисляется сразу
+        if (b.type === 'hall') {
+            if (inc.gold) {
+                state.resources.gold += inc.gold * mult;
+                changed = true;
+            }
+            return;
+        }
+
+        // Остальные здания копят партию и отправляют повозку по дороге в Ратушу
+        let resType = null;
+        let produced = 0;
+
+        if (inc.gold) { resType = 'gold'; produced = inc.gold * mult * eff; }
+        else if (inc.wood) { resType = 'wood'; produced = inc.wood * mult * eff; }
+        else if (inc.stone) { resType = 'stone'; produced = inc.stone * mult * eff; }
+
+        if (resType && produced > 0) {
+            b.pendingCargo = (b.pendingCargo || 0) + produced;
+            const batchSize = Math.max(4, Math.ceil(produced * 2));
+
+            if (b.pendingCargo >= batchSize) {
+                const sendAmount = Math.floor(b.pendingCargo);
+                if (spawnResourceCart(b, resType, sendAmount)) {
+                    b.pendingCargo -= sendAmount;
+                }
+            }
         }
     });
 
