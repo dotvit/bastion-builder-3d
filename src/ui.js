@@ -4,6 +4,7 @@ import { state, gridToWorld, hasEnoughResources, getUpgradeCost, getBuildingMaxH
 import { scene, updateUnlockedBorder } from './scene.js';
 import { applyBuildingVisualTier, createMonumentMesh } from './meshes.js';
 import { setBuildingBrokenState, lairs, updateGoalBanner } from './combat.js';
+import { findRoadPathToHall } from './transport.js';
 import {
     recalculatePopulation,
     getBuildingHousing,
@@ -214,20 +215,35 @@ export function openUpgradePanel(building) {
         workersEl.style.color = '#555';
         statEl.innerText = `Прочность стены: ${getBuildingMaxHp(building)} HP`;
         nextEl.innerText = `После апгрейда: ${Math.round(cfg.baseHp * (1 + building.level * 0.35))} HP`;
-    } else if (cfg.baseHousing) {
-        const curCap = getBuildingHousing(building);
-        workersEl.innerText = `Жилых мест: ${curCap} чел. (след. ур: ${curCap + cfg.housingPerLvl})`;
+    } else if (building.type === 'hall') {
+        workersEl.innerText = `Главный склад и Ратуша (+${getBuildingHousing(building)} мест)`;
         workersEl.style.color = '#2e7d32';
         statEl.innerText = `Налог: +${(cfg.income.gold * curMult).toFixed(1)} 🪙/сек`;
         nextEl.innerText = `После апгрейда: +${(cfg.income.gold * nextMult).toFixed(1)} 🪙/сек`;
+    } else if (cfg.baseHousing) {
+        const hasRoad = Boolean(findRoadPathToHall(building));
+        const curCap = getBuildingHousing(building);
+        workersEl.innerText = hasRoad
+            ? `Жилых мест: ${curCap} чел. (след. ур: ${curCap + cfg.housingPerLvl})`
+            : '⚠️ Нет дороги к Ратуше (налоги не вывозятся!)';
+        workersEl.style.color = hasRoad ? '#2e7d32' : '#d32f2f';
+        statEl.innerText = `Налог: +${(cfg.income.gold * curMult).toFixed(1)} 🪙/сек (повозками)`;
+        nextEl.innerText = `После апгрейда: +${(cfg.income.gold * nextMult).toFixed(1)} 🪙/сек`;
     } else if (cfg.baseWorkers) {
+        const hasRoad = Boolean(findRoadPathToHall(building));
         const reqW = getBuildingRequiredWorkers(building);
         const curW = building.assignedWorkers || 0;
         const eff = reqW > 0 ? (curW / reqW) : 1;
-        workersEl.innerText = curW < reqW
-            ? `⚠️ Рабочие: ${curW}/${reqW} (не хватает людей!)`
-            : `👷 Рабочие: ${curW}/${reqW} (100% штат)`;
-        workersEl.style.color = curW < reqW ? '#d32f2f' : '#2e7d32';
+
+        if (!hasRoad) {
+            workersEl.innerText = '⚠️ Нет дороги к Ратуше (повозки стоят!)';
+            workersEl.style.color = '#d32f2f';
+        } else {
+            workersEl.innerText = curW < reqW
+                ? `⚠️ Рабочие: ${curW}/${reqW} (не хватает людей!)`
+                : `👷 Рабочие: ${curW}/${reqW} (повозки в пути)`;
+            workersEl.style.color = curW < reqW ? '#d32f2f' : '#2e7d32';
+        }
 
         if (cfg.income.wood) {
             statEl.innerText = `Добыча: +${(cfg.income.wood * curMult * eff).toFixed(1)} 🪵/сек`;
@@ -237,10 +253,10 @@ export function openUpgradePanel(building) {
             nextEl.innerText = `Макс. на след. ур: +${(cfg.income.stone * nextMult).toFixed(1)} 🪨/сек`;
         }
     } else {
-        workersEl.innerText = 'Рабочие не требуются';
+        workersEl.innerText = 'Дорожная сеть города';
         workersEl.style.color = '#555';
-        statEl.innerText = 'Инфраструктура города';
-        nextEl.innerText = `Прочность: ${getBuildingMaxHp(building)} HP`;
+        statEl.innerText = 'Соединяет здания с Ратушей';
+        nextEl.innerText = 'Обеспечивает движение повозок';
     }
 
     updateActionButtonState();
