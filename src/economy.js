@@ -3,27 +3,27 @@ import { state } from './state.js';
 import { spawnResourceCart } from './transport.js';
 
 export function getBuildingHousing(b) {
-    if (b.isBroken) return 0;
+    if (b.isBroken || b.isMonument) return 0;
     const cfg = BUILDING_CONFIG[b.type];
-    return cfg.baseHousing ? cfg.baseHousing + (b.level - 1) * cfg.housingPerLvl : 0;
+    return cfg && cfg.baseHousing ? cfg.baseHousing + (b.level - 1) * cfg.housingPerLvl : 0;
 }
 
 export function getBuildingRequiredWorkers(b) {
-    if (b.isBroken) return 0;
+    if (b.isBroken || b.isMonument) return 0;
     const cfg = BUILDING_CONFIG[b.type];
-    return cfg.baseWorkers ? cfg.baseWorkers + (b.level - 1) * cfg.workersPerLvl : 0;
+    return cfg && cfg.baseWorkers ? cfg.baseWorkers + (b.level - 1) * cfg.workersPerLvl : 0;
 }
 
 export function getBuildingQuota(b) {
-    if (b.isBroken) return 0;
+    if (b.isBroken || b.isMonument) return 0;
     const cfg = BUILDING_CONFIG[b.type];
-    return cfg.baseQuota ? cfg.baseQuota + (b.level - 1) * cfg.quotaPerLvl : 0;
+    return cfg && cfg.baseQuota ? cfg.baseQuota + (b.level - 1) * cfg.quotaPerLvl : 0;
 }
 
 export function getTowerRequiredGarrison(b) {
-    if (b.isBroken) return 0;
+    if (b.isBroken || b.isMonument) return 0;
     const cfg = BUILDING_CONFIG[b.type];
-    return cfg.baseGarrison ? cfg.baseGarrison + Math.floor((b.level - 1) / cfg.garrisonStepLvl) : 0;
+    return cfg && cfg.baseGarrison ? cfg.baseGarrison + Math.floor((b.level - 1) / cfg.garrisonStepLvl) : 0;
 }
 
 export function recalculatePopulation() {
@@ -92,6 +92,8 @@ export function tickEconomy() {
     state.buildingsList.forEach(b => {
         if (b.isBroken || b.isMonument) return;
         const cfg = BUILDING_CONFIG[b.type];
+        if (!cfg) return;
+
         const inc = cfg.income;
         const mult = 1 + (b.level - 1) * 0.25;
 
