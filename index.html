@@ -20,6 +20,7 @@
             <div class="stat">🪙 <span id="res-gold">350</span></div>
             <div class="stat">🪵 <span id="res-wood">250</span></div>
             <div class="stat">🪨 <span id="res-stone">120</span></div>
+            <div class="stat">🌾 <span id="res-wheat">0</span> | 🥡 <span id="res-flour">0</span></div>
             <div class="stat">👥 Люди: <span id="res-free-pop">0</span> своб. | <span id="res-pop">0</span>/<span id="res-max-pop">0</span></div>
             <div class="stat">⚔️ Армия: 🛡️<span id="res-soldiers">0</span> 🏹<span id="res-archers">0</span> / <span id="res-max-soldiers">0</span></div>
             <div class="stat">🗺️ <span id="zone-size">24x24</span></div>
@@ -60,7 +61,10 @@
         <button type="button" class="build-btn" data-type="road" data-w="1" data-h="1">Дорога (5🪙)</button>
         <button type="button" class="build-btn" data-type="hall" data-w="3" data-h="3">Ратуша 3×3 (100🪙 50🪵 25🪨)</button>
         <button type="button" class="build-btn" data-type="house" data-w="2" data-h="2">Дом 2×2 (20🪙 15🪵)</button>
-        <button type="button" class="build-btn" data-type="farm" data-w="3" data-h="3">Ферма 3×3 (35🪙 25🪵)</button>
+        <button type="button" class="build-btn" data-type="field" data-w="2" data-h="2">Поле 2×2 (15🪙 10🪵)</button>
+        <button type="button" class="build-btn" data-type="mill" data-w="2" data-h="2">Мельница 2×2 (35🪙 25🪵 10🪨)</button>
+        <button type="button" class="build-btn" data-type="barn" data-w="2" data-h="2">Амбар 2×2 (30🪙 25🪵)</button>
+        <button type="button" class="build-btn" data-type="bakery" data-w="2" data-h="2">Пекарня 2×2 (45🪙 30🪵 15🪨)</button>
         <button type="button" class="build-btn" data-type="market" data-w="3" data-h="3">Рынок 3×3 (60🪙 40🪵 15🪨)</button>
         <button type="button" class="build-btn" data-type="sawmill" data-w="2" data-h="2">Лесопилка 2×2 (30🪙 10🪵)</button>
         <button type="button" class="build-btn" data-type="quarry" data-w="2" data-h="2">Каменоломня 2×2 (40🪙 30🪵)</button>
@@ -71,8 +75,8 @@
         <button type="button" class="build-btn delete-mode" data-type="delete" data-w="1" data-h="1">Снести</button>
     </div>
 
-    <div id="hint">Ратуша уже в центре! Тяните от неё дороги, стройте город, зачистите логова и возведите Великий Монумент!</div>
+    <div id="hint">Цепочка хлеба: Поле (🌾) → Мельница (🥡) → Пекарня (🥖 золото) + Амбар (усиливает фермерство рядом)!</div>
 
-    <script type="module" src="game.js?v=18"></script>
+    <script type="module" src="game.js?v=19"></script>
 </body>
 </html>
