@@ -1,9 +1,10 @@
 export const SECTOR_SIZE = 12;
-export const MAX_GRID = 48; // 4x4 квартала по 12x12 клеток
+export const MAX_GRID = 48;
 export const CELL_SIZE = 2;
-export const INITIAL_UNLOCKED_RADIUS = 12; // 24x24 (4 центральных квартала 12x12)
+export const INITIAL_UNLOCKED_RADIUS = 12;
 export const RECRUIT_GOLD_COST = 15;
-export const INITIAL_PEACE_SECONDS = 180; // 3 минуты без атак при старте
+export const ARCHER_GOLD_COST = 20;
+export const INITIAL_PEACE_SECONDS = 180;
 
 export const BUILDING_CONFIG = {
     road: {
