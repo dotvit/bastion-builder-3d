@@ -150,7 +150,6 @@ function createCobbleMaterial() {
     bCanvas.height = size;
     const bCtx = bCanvas.getContext('2d');
 
-    // Тёплый песчано-земляной шов между камнями
     ctx.fillStyle = '#6e6254';
     ctx.fillRect(0, 0, size, size);
     bCtx.fillStyle = '#252525';
@@ -213,7 +212,6 @@ export function createRoadMesh(gx, gz) {
     const group = new THREE.Group();
     const s = CELL_SIZE;
 
-    // Мягкая песчано-земляная подложка чуть уже клетки, чтобы трава красиво подступала по краям
     const dirtBed = new THREE.Mesh(new THREE.BoxGeometry(s * 0.94, 0.04, s * 0.94), MAT.dirtEdge);
     dirtBed.position.y = 0.02;
     dirtBed.receiveShadow = true;
@@ -228,14 +226,12 @@ export function createRoadMesh(gx, gz) {
     const roadW = s * 0.64;
     const armLen = s * 0.5;
 
-    // Плавный круглый центр: превращает повороты на 90° в мягкую дугу без острых углов
     const hubRadius = neighbors >= 3 ? roadW * 0.68 : roadW * 0.5;
     const centerDisc = new THREE.Mesh(new THREE.CylinderGeometry(hubRadius, hubRadius * 1.05, 0.09, 20), COBBLE_MAT);
     centerDisc.position.y = 0.045;
     centerDisc.receiveShadow = true;
     group.add(centerDisc);
 
-    // Рукава дороги к подключённым соседям
     if (n) {
         const arm = new THREE.Mesh(new THREE.BoxGeometry(roadW, 0.09, armLen), COBBLE_MAT);
         arm.position.set(0, 0.045, -armLen / 2);
@@ -261,7 +257,6 @@ export function createRoadMesh(gx, gz) {
         group.add(arm);
     }
 
-    // Декор для X-образного перекрёстка-площади: каменное кольцо в центре
     if (neighbors === 4) {
         const ring = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.42, 16), PLAZA_TRIM_MAT);
         ring.rotation.x = -Math.PI / 2;
@@ -269,7 +264,6 @@ export function createRoadMesh(gx, gz) {
         group.add(ring);
     }
 
-    // Декор для тупика: аккуратные округлые плоские камни-ступеньки
     if (neighbors === 1) {
         const stepGeo = new THREE.CylinderGeometry(0.16, 0.19, 0.08, 10);
         const dirX = w ? 1 : (e ? -1 : 0);
@@ -280,7 +274,6 @@ export function createRoadMesh(gx, gz) {
         group.add(stone);
     }
 
-    // Уличный кованый фонарь с кронштейном на перекрёстках (3 или 4 направления)
     if (neighbors >= 3) {
         const fx = s * 0.38;
         const fz = s * 0.38;
@@ -299,7 +292,6 @@ export function createRoadMesh(gx, gz) {
 
     return group;
 }
-
 
 export function refreshRoadsAround(gx, gz) {
     const coords = [
@@ -549,51 +541,144 @@ function buildHouseCozy(width, depth, gx, gz, cellW, cellH) {
     group.rotation.y = getRotationFacingRoad(gx, gz, cellW, cellH);
     return group;
 }
-function buildFarmCozy(width, depth) {
+function buildFieldDetailed(width, depth) {
     const group = new THREE.Group();
-    const base = new THREE.Mesh(new THREE.BoxGeometry(width, 0.18, depth), MAT.soil);
-    base.position.y = 0.09;
-    base.receiveShadow = true;
-    group.add(base);
+    const soil = new THREE.Mesh(new THREE.BoxGeometry(width * 0.94, 0.12, depth * 0.94), MAT.soil);
+    soil.position.y = 0.06;
+    soil.receiveShadow = true;
+    group.add(soil);
 
-    for (let i = -1; i <= 1; i++) {
-        const row = new THREE.Mesh(new THREE.BoxGeometry(width * 0.48, 0.16, depth * 0.22), MAT.wheat);
-        row.position.set(width * 0.18, 0.24, i * (depth * 0.28));
+    const rowGeo = new THREE.BoxGeometry(width * 0.82, 0.24, depth * 0.14);
+    for (let i = 0; i < 4; i++) {
+        const zOff = -depth * 0.33 + i * (depth * 0.22);
+        const row = new THREE.Mesh(rowGeo, MAT.wheat);
+        row.position.set(0, 0.22, zOff);
+        row.castShadow = true;
         group.add(row);
     }
 
-    const millX = -width * 0.25;
-    const millZ = -depth * 0.22;
-    const millBase = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.05, 1.2, 8), MAT.stoneDark);
-    millBase.position.set(millX, 0.6, millZ);
-    const millBody = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.85, 2.1, 8), MAT.houseWall);
-    millBody.position.set(millX, 2.25, millZ);
-    millBody.castShadow = true;
-    const millRoof = new THREE.Mesh(new THREE.ConeGeometry(0.82, 1.0, 8), MAT.farmBarn);
-    millRoof.position.set(millX, 3.8, millZ);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.15, 5), MAT.timber);
+    post.position.set(width * 0.28, 0.62, depth * 0.28);
+    const cross = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.05, 0.05), MAT.timber);
+    cross.position.set(width * 0.28, 0.85, depth * 0.28);
+    const shirt = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.45, 5), MAT.barracksB);
+    shirt.position.set(width * 0.28, 0.72, depth * 0.28);
+    const hat = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.18, 6), MAT.wheat);
+    hat.position.set(width * 0.28, 1.15, depth * 0.28);
+
+    group.add(post, cross, shirt, hat);
+    return group;
+}
+
+function buildMillDetailed(width, depth, gx, gz, cellW, cellH) {
+    const group = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(width * 0.32, width * 0.38, 1.1, 8), MAT.stoneDark);
+    base.position.y = 0.55;
+    base.castShadow = true;
+
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(width * 0.24, width * 0.32, 2.0, 8), MAT.houseWall);
+    body.position.y = 2.1;
+    body.castShadow = true;
+
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(width * 0.31, 0.95, 8), MAT.farmBarn);
+    roof.position.y = 3.55;
+    roof.castShadow = true;
 
     const bladesPivot = new THREE.Group();
-    bladesPivot.position.set(millX, 2.75, millZ + 0.78);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.25, 8), MAT.timber);
+    bladesPivot.position.set(0, 2.55, width * 0.29);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.22, 8), MAT.timber);
     hub.rotation.x = Math.PI / 2;
     bladesPivot.add(hub);
 
     for (let a = 0; a < 4; a++) {
-        const armGroup = new THREE.Group();
-        armGroup.rotation.z = (a * Math.PI) / 2;
-        const spar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.45, 0.08), MAT.timber);
-        spar.position.y = 0.72;
-        const sail = new THREE.Mesh(new THREE.BoxGeometry(0.38, 1.05, 0.04), MAT.windmillBl);
-        sail.position.set(0.14, 0.85, 0.02);
-        armGroup.add(spar, sail);
-        bladesPivot.add(armGroup);
+        const arm = new THREE.Group();
+        arm.rotation.z = (a * Math.PI) / 2;
+        const spar = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.35, 0.07), MAT.timber);
+        spar.position.y = 0.68;
+        const sail = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.95, 0.04), MAT.windmillBl);
+        sail.position.set(0.13, 0.8, 0.02);
+        arm.add(spar, sail);
+        bladesPivot.add(arm);
     }
 
-    group.add(millBase, millBody, millRoof, bladesPivot);
-    animatedParts.push({ obj: bladesPivot, axis: 'z', speed: 1.5 });
+    const sack1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), MAT.windmillBl);
+    sack1.position.set(-0.45, 0.2, width * 0.34);
+    const sack2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.2, 0), MAT.windmillBl);
+    sack2.position.set(0.45, 0.18, width * 0.34);
+
+    group.add(base, body, roof, bladesPivot, sack1, sack2);
+    animatedParts.push({ obj: bladesPivot, axis: 'z', speed: 1.7 });
+    group.rotation.y = getRotationFacingRoad(gx, gz, cellW, cellH);
     return group;
 }
 
+function buildBarnDetailed(width, depth, gx, gz, cellW, cellH) {
+    const group = new THREE.Group();
+    const w = width * 0.82;
+    const d = depth * 0.78;
+
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, 0.25, d + 0.14), MAT.stoneDark);
+    plinth.position.y = 0.125;
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, 1.65, d), MAT.farmBarn);
+    body.position.y = 1.075;
+    body.castShadow = true;
+
+    const roof = createPitchedRoof(w + 0.38, d + 0.38, 1.15, MAT.timber);
+    roof.position.y = 1.9;
+
+    const gate = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.1, 0.1), MAT.windmillBl);
+    gate.position.set(0, 0.8, d / 2 + 0.04);
+    const loft = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, 0.12), MAT.wheat);
+    loft.position.set(0, 2.25, d / 2 + 0.16);
+
+    const hay = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 0.55, 8), MAT.wheat);
+    hay.position.set(w * 0.54, 0.28, -d * 0.2);
+    hay.castShadow = true;
+
+    group.add(plinth, body, roof, gate, loft, hay);
+    group.rotation.y = getRotationFacingRoad(gx, gz, cellW, cellH);
+    return group;
+}
+
+function buildBakeryDetailed(width, depth, gx, gz, cellW, cellH) {
+    const group = new THREE.Group();
+    const w = width * 0.76;
+    const d = depth * 0.72;
+
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, 0.28, d + 0.14), MAT.stoneDark);
+    plinth.position.y = 0.14;
+
+    const walls = new THREE.Mesh(new THREE.BoxGeometry(w, 1.55, d), MAT.houseWall);
+    walls.position.y = 1.05;
+    walls.castShadow = true;
+
+    const roof = createPitchedRoof(w + 0.4, d + 0.4, 1.2, MAT.marketRoof1);
+    roof.position.y = 1.82;
+
+    const oven = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.95, 0.75), MAT.rock);
+    oven.position.set(w * 0.46, 0.62, -d * 0.1);
+    oven.castShadow = true;
+
+    const fire = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.32, 0.1), MAT.windowOn);
+    fire.position.set(w * 0.46, 0.55, -d * 0.1 + 0.38);
+
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.5, 0.32), MAT.wallTrim);
+    chimney.position.set(w * 0.46, 1.85, -d * 0.1);
+    const chimTop = new THREE.Object3D();
+    chimTop.position.set(w * 0.46, 2.65, -d * 0.1);
+    group.add(chimTop);
+    smokeEmitters.push({ obj: chimTop, parent: group, timer: 0.5 });
+
+    const counter = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.45, 0.35), MAT.plank);
+    counter.position.set(-w * 0.12, 0.35, d / 2 + 0.22);
+    const bread = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.14, 0.22), MAT.gold);
+    bread.position.set(-w * 0.12, 0.62, d / 2 + 0.22);
+
+    group.add(plinth, walls, roof, oven, fire, chimney, counter, bread);
+    group.rotation.y = getRotationFacingRoad(gx, gz, cellW, cellH);
+    return group;
+}
 function buildSawmillCozy(width, depth) {
     const group = new THREE.Group();
     const deck = new THREE.Mesh(new THREE.BoxGeometry(width, 0.18, depth), MAT.plank);
@@ -676,15 +761,14 @@ function buildTowerCozy() {
     group.userData.guardMesh = guard;
     return group;
 }
+
 function buildQuarryDetailed(width, depth, gx, gz, cellW, cellH) {
     const group = new THREE.Group();
 
-    // Аккуратная каменная отмостка с деревянным настилом
     const yard = new THREE.Mesh(new THREE.BoxGeometry(width * 0.94, 0.12, depth * 0.94), MAT.stoneDark);
     yard.position.y = 0.06;
     yard.receiveShadow = true;
 
-    // 1. Уютный деревянный навес каменотёса (левая часть)
     const shedX = -width * 0.22;
     const shedZ = 0.05;
     const shedW = width * 0.42;
@@ -701,13 +785,11 @@ function buildQuarryDetailed(width, depth, gx, gz, cellW, cellH) {
     const shedRoof = createPitchedRoof(shedW + 0.35, shedD + 0.3, 0.75, MAT.farmBarn);
     shedRoof.position.set(shedX, 1.62, shedZ);
 
-    // Верстак под навесом и обрабатываемый блок
     const workbench = new THREE.Mesh(new THREE.BoxGeometry(shedW * 0.65, 0.52, shedD * 0.55), MAT.plank);
     workbench.position.set(shedX, 0.36, shedZ);
     const workBlock = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.34, 0.42), MAT.stoneLight);
     workBlock.position.set(shedX, 0.78, shedZ);
 
-    // 2. Компактный скальный уступ (задний правый угол)
     const rockMain = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75, 0), MAT.rock);
     rockMain.position.set(width * 0.24, 0.52, -depth * 0.22);
     rockMain.scale.set(1.05, 0.85, 0.95);
@@ -717,7 +799,6 @@ function buildQuarryDetailed(width, depth, gx, gz, cellW, cellH) {
     rockSide.position.set(width * 0.06, 0.34, -depth * 0.32);
     rockSide.castShadow = true;
 
-    // 3. Устойчивый А-образный кран (козлы) с тросом и поднимаемым блоком
     const craneX = width * 0.22;
     const craneZ = depth * 0.08;
     const legGeo = new THREE.CylinderGeometry(0.08, 0.1, 2.15, 6);
@@ -737,7 +818,6 @@ function buildQuarryDetailed(width, depth, gx, gz, cellW, cellH) {
     leg3.rotation.set(-0.26, 0, 0);
     leg3.castShadow = true;
 
-    // Подвесной трос и каменный блок (плавно поднимается и опускается)
     const hoistGroup = new THREE.Group();
     hoistGroup.position.set(craneX, 1.15, craneZ);
 
@@ -748,7 +828,6 @@ function buildQuarryDetailed(width, depth, gx, gz, cellW, cellH) {
     hoistGroup.add(rope, liftedStone);
     animatedParts.push({ obj: hoistGroup, baseY: 1.05, bob: 0.24, speed: 2.0 });
 
-    // 4. Аккуратная гружёная тележка у переднего края (к дороге)
     const cart = new THREE.Group();
     cart.position.set(width * 0.16, 0.28, depth * 0.34);
     const cartBed = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.18, 0.46), MAT.plank);
@@ -771,7 +850,6 @@ function buildQuarryDetailed(width, depth, gx, gz, cellW, cellH) {
     group.rotation.y = getRotationFacingRoad(gx, gz, cellW, cellH);
     return group;
 }
-
 
 function buildHallDetailed(width, depth, gx, gz, cellW, cellH) {
     const group = new THREE.Group();
@@ -839,36 +917,6 @@ function buildHallDetailed(width, depth, gx, gz, cellW, cellH) {
     const clockRim = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.12, 16), MAT.gold);
     clockRim.rotation.x = Math.PI / 2;
     clockRim.position.set(0, 5.15, d * 0.12);
-
-    const clockFace = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.14, 16), getWindowMat());
-    clockFace.rotation.x = Math.PI / 2;
-    clockFace.position.set(0, 5.15, d * 0.12);
-    clockFace.userData.isWindow = true;
-
-    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.32, 0.04), MAT.timber);
-    hand.position.set(0, 5.15, d * 0.2);
-    animatedParts.push({ obj: hand, axis: 'z', speed: -0.6 });
-
-    const spire = new THREE.Mesh(new THREE.ConeGeometry(w * 0.24, 1.45, 4), MAT.gold);
-    spire.position.set(0, 6.72, -d * 0.05);
-    spire.rotation.y = Math.PI / 4;
-    spire.castShadow = true;
-
-    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.38, 1.1, 0.38), MAT.wallTrim);
-    chimney.position.set(w * 0.38, 3.6, -d * 0.15);
-    const chimTop = new THREE.Object3D();
-    chimTop.position.set(w * 0.38, 4.2, -d * 0.15);
-    group.add(chimTop);
-    smokeEmitters.push({ obj: chimTop, parent: group, timer: 0.8 });
-
-    group.add(
-        step1, step2, mainBody, leftWing, rightWing,
-        mainRoof, leftRoof, rightRoof, porticoRoof,
-        door, upperWin, tower, clockRim, clockFace, hand, spire, chimney
-    );
-    group.rotation.y = getRotationFacingRoad(gx, gz, cellW, cellH);
-    return group;
-}
 export function createBuildingMesh(type, w, h, gx = 0, gz = 0) {
     const width = w * CELL_SIZE - 0.15;
     const depth = h * CELL_SIZE - 0.15;
@@ -876,7 +924,10 @@ export function createBuildingMesh(type, w, h, gx = 0, gz = 0) {
 
     if (type === 'road') return createRoadMesh(gx, gz);
     if (type === 'house') return buildHouseCozy(width, depth, gx, gz, w, h);
-    if (type === 'farm') return buildFarmCozy(width, depth);
+    if (type === 'field') return buildFieldDetailed(width, depth);
+    if (type === 'mill') return buildMillDetailed(width, depth, gx, gz, w, h);
+    if (type === 'barn') return buildBarnDetailed(width, depth, gx, gz, w, h);
+    if (type === 'bakery') return buildBakeryDetailed(width, depth, gx, gz, w, h);
     if (type === 'sawmill') return buildSawmillCozy(width, depth);
     if (type === 'tower') return buildTowerCozy();
     if (type === 'quarry') return buildQuarryDetailed(width, depth, gx, gz, w, h);
@@ -956,3 +1007,4 @@ export function applyBuildingVisualTier(building) {
         building.mesh.add(spire);
     }
 }
+
