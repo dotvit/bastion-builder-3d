@@ -260,11 +260,11 @@ function updateWeather(dt) {
     }
 }
 
-// --- 3. ЖИВЫЕ ГОРОЖАНЕ НА ДОРОГАХ ---
+// --- 3. ЖИВЫЕ ГОРОЖАНЕ ПО ОБОЧИНАМ ДОРОГ ---
 const citizens = [];
 const CITIZEN_COLORS = [0x1e88e5, 0xe53935, 0x8e24aa, 0xfb8c00, 0x00897b, 0x6d4c41];
-const BODY_GEO = new THREE.CylinderGeometry(0.14, 0.18, 0.55, 6);
-const HEAD_GEO = new THREE.SphereGeometry(0.14, 8, 8);
+const BODY_GEO = new THREE.CylinderGeometry(0.085, 0.11, 0.34, 6);
+const HEAD_GEO = new THREE.SphereGeometry(0.085, 8, 8);
 const HEAD_MAT = new THREE.MeshLambertMaterial({ color: 0xffccbc });
 
 function getRoadNeighbors(gx, gz) {
@@ -281,43 +281,56 @@ function getRoadNeighbors(gx, gz) {
     return res;
 }
 
+function getSidewalkPoint(fromGx, fromGz, toGx, toGz) {
+    const base = gridToWorld(toGx, toGz, 1, 1);
+    const dirX = Math.sign(toGx - fromGx);
+    const dirZ = Math.sign(toGz - fromGz);
+    // Смещение на правый край мостовой (обочину), чтобы центр был свободен для повозок
+    const sideX = -dirZ * 0.56;
+    const sideZ = dirX * 0.56;
+    return new THREE.Vector3(base.x + sideX, 0.04, base.z + sideZ);
+}
+
 function spawnCitizenOnRoad() {
     const roadCells = state.buildingsList.filter(b => b.type === 'road');
     if (roadCells.length < 2) return;
 
     const start = roadCells[Math.floor(Math.random() * roadCells.length)];
-    const pos = gridToWorld(start.gx, start.gz, 1, 1);
-    const laneOffset = (Math.random() - 0.5) * 0.45;
+    const neighbors = getRoadNeighbors(start.gx, start.gz);
+    if (neighbors.length === 0) return;
+
+    const firstNext = neighbors[Math.floor(Math.random() * neighbors.length)];
+    const startPt = getSidewalkPoint(start.gx, start.gz, start.gx, start.gz);
+    const targetPt = getSidewalkPoint(start.gx, start.gz, firstNext.gx, firstNext.gz);
 
     const group = new THREE.Group();
     const tunicMat = new THREE.MeshLambertMaterial({
         color: CITIZEN_COLORS[Math.floor(Math.random() * CITIZEN_COLORS.length)]
     });
     const body = new THREE.Mesh(BODY_GEO, tunicMat);
-    body.position.y = 0.35;
+    body.position.y = 0.21;
     body.castShadow = true;
 
     const head = new THREE.Mesh(HEAD_GEO, HEAD_MAT);
-    head.position.y = 0.72;
+    head.position.y = 0.44;
     group.add(body, head);
-    group.position.set(pos.x + laneOffset, 0.05, pos.z + laneOffset);
+    group.position.copy(startPt);
     scene.add(group);
 
     citizens.push({
         mesh: group,
-        curGx: start.gx,
-        curGz: start.gz,
-        prevGx: -1,
-        prevGz: -1,
-        targetPos: new THREE.Vector3(pos.x + laneOffset, 0.05, pos.z + laneOffset),
-        laneOffset,
-        speed: 1.8 + Math.random() * 0.7,
+        curGx: firstNext.gx,
+        curGz: firstNext.gz,
+        prevGx: start.gx,
+        prevGz: start.gz,
+        targetPos: targetPt,
+        speed: 1.35 + Math.random() * 0.45,
         walkPhase: Math.random() * Math.PI * 2
     });
 }
 
 function updateCitizens(dt, isNight) {
-    const desiredCount = isNight ? 0 : Math.min(18, Math.floor(state.resources.civilians * 0.8));
+    const desiredCount = isNight ? 0 : Math.min(20, Math.floor(state.resources.civilians * 0.8));
 
     while (citizens.length > desiredCount) {
         const rem = citizens.pop();
@@ -341,7 +354,7 @@ function updateCitizens(dt, isNight) {
         const dz = c.targetPos.z - c.mesh.position.z;
         const dist = Math.hypot(dx, dz);
 
-        if (dist < 0.15) {
+        if (dist < 0.12) {
             const neighbors = getRoadNeighbors(c.curGx, c.curGz);
             if (neighbors.length === 0) continue;
 
@@ -349,20 +362,18 @@ function updateCitizens(dt, isNight) {
             const pool = forward.length > 0 ? forward : neighbors;
             const next = pool[Math.floor(Math.random() * pool.length)];
 
+            c.targetPos.copy(getSidewalkPoint(c.curGx, c.curGz, next.gx, next.gz));
             c.prevGx = c.curGx;
             c.prevGz = c.curGz;
             c.curGx = next.gx;
             c.curGz = next.gz;
-
-            const wPos = gridToWorld(next.gx, next.gz, 1, 1);
-            c.targetPos.set(wPos.x + c.laneOffset, 0.05, wPos.z + c.laneOffset);
         } else {
             c.mesh.position.x += (dx / dist) * c.speed * dt;
             c.mesh.position.z += (dz / dist) * c.speed * dt;
             c.mesh.rotation.y = Math.atan2(dx, dz);
 
-            c.walkPhase += dt * 11;
-            c.mesh.position.y = 0.05 + Math.abs(Math.sin(c.walkPhase)) * 0.06;
+            c.walkPhase += dt * 13;
+            c.mesh.position.y = 0.04 + Math.abs(Math.sin(c.walkPhase)) * 0.035;
         }
     }
 }
