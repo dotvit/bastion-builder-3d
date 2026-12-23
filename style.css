@@ -66,7 +66,7 @@ body {
     position: absolute;
     top: 75px;
     right: 15px;
-    width: 260px;
+    width: 270px;
     background: rgba(255, 255, 255, 0.95);
     border-radius: 16px;
     padding: 15px;
@@ -113,6 +113,49 @@ body {
     font-size: 12px;
     font-weight: bold;
     margin-left: 6px;
+}
+
+#barracks-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px dashed #ccc;
+}
+
+#barracks-controls.hidden {
+    display: none;
+}
+
+#btn-recruit {
+    padding: 8px;
+    border: none;
+    border-radius: 8px;
+    background: #d32f2f;
+    color: white;
+    font-weight: bold;
+    cursor: pointer;
+    box-shadow: 0 3px 0 #9a0007;
+}
+
+#btn-recruit:active {
+    transform: translateY(2px);
+    box-shadow: 0 1px 0 #9a0007;
+}
+
+#btn-recruit:disabled {
+    background: #b0bec5;
+    box-shadow: none;
+    cursor: default;
+}
+
+.auto-recruit-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    cursor: pointer;
+    color: #333;
 }
 
 #btn-upgrade {
