@@ -642,69 +642,99 @@ function buildTowerCozy() {
 function buildQuarryDetailed(width, depth, gx, gz, cellW, cellH) {
     const group = new THREE.Group();
 
-    const pit = new THREE.Mesh(new THREE.BoxGeometry(width, 0.16, depth), MAT.stoneDark);
-    pit.position.y = 0.08;
-    pit.receiveShadow = true;
+    // Аккуратная каменная отмостка с деревянным настилом
+    const yard = new THREE.Mesh(new THREE.BoxGeometry(width * 0.94, 0.12, depth * 0.94), MAT.stoneDark);
+    yard.position.y = 0.06;
+    yard.receiveShadow = true;
 
-    const rock1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 0), MAT.rock);
-    rock1.position.set(-width * 0.22, 0.72, -depth * 0.2);
-    rock1.scale.set(1.25, 0.95, 1.05);
-    rock1.castShadow = true;
+    // 1. Уютный деревянный навес каменотёса (левая часть)
+    const shedX = -width * 0.22;
+    const shedZ = 0.05;
+    const shedW = width * 0.42;
+    const shedD = depth * 0.68;
 
-    const rock2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.68, 0), MAT.stoneLight);
-    rock2.position.set(0.15, 0.52, -depth * 0.26);
-    rock2.scale.set(1.1, 0.85, 0.9);
-    rock2.castShadow = true;
+    const postGeo = new THREE.BoxGeometry(0.14, 1.55, 0.14);
+    [[-shedW / 2, -shedD / 2], [shedW / 2, -shedD / 2], [-shedW / 2, shedD / 2], [shedW / 2, shedD / 2]].forEach(([px, pz]) => {
+        const post = new THREE.Mesh(postGeo, MAT.timber);
+        post.position.set(shedX + px, 0.85, shedZ + pz);
+        post.castShadow = true;
+        group.add(post);
+    });
 
-    const rock3 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.5, 0), MAT.wallTrim);
-    rock3.position.set(-width * 0.3, 0.42, 0.25);
-    rock3.castShadow = true;
+    const shedRoof = createPitchedRoof(shedW + 0.35, shedD + 0.3, 0.75, MAT.farmBarn);
+    shedRoof.position.set(shedX, 1.62, shedZ);
 
-    const mast = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.8, 0.24), MAT.timber);
-    mast.position.set(width * 0.2, 1.5, -0.15);
-    mast.castShadow = true;
+    // Верстак под навесом и обрабатываемый блок
+    const workbench = new THREE.Mesh(new THREE.BoxGeometry(shedW * 0.65, 0.52, shedD * 0.55), MAT.plank);
+    workbench.position.set(shedX, 0.36, shedZ);
+    const workBlock = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.34, 0.42), MAT.stoneLight);
+    workBlock.position.set(shedX, 0.78, shedZ);
 
-    const brace = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.1, 0.16), MAT.timber);
-    brace.position.set(width * 0.12, 2.25, -0.15);
-    brace.rotation.z = 0.65;
+    // 2. Компактный скальный уступ (задний правый угол)
+    const rockMain = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75, 0), MAT.rock);
+    rockMain.position.set(width * 0.24, 0.52, -depth * 0.22);
+    rockMain.scale.set(1.05, 0.85, 0.95);
+    rockMain.castShadow = true;
 
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.2, 0.2), MAT.timber);
-    arm.position.set(width * 0.04, 2.82, -0.15);
-    arm.rotation.z = 0.18;
+    const rockSide = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45, 0), MAT.stoneLight);
+    rockSide.position.set(width * 0.06, 0.34, -depth * 0.32);
+    rockSide.castShadow = true;
 
-    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.46, 8), MAT.plank);
-    drum.rotation.x = Math.PI / 2;
-    drum.position.set(width * 0.2, 1.15, -0.15);
-    animatedParts.push({ obj: drum, axis: 'z', speed: 2.2 });
+    // 3. Устойчивый А-образный кран (козлы) с тросом и поднимаемым блоком
+    const craneX = width * 0.22;
+    const craneZ = depth * 0.08;
+    const legGeo = new THREE.CylinderGeometry(0.08, 0.1, 2.15, 6);
 
-    const bucket = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.38, 0.46), MAT.gold);
-    bucket.position.set(-width * 0.14, 1.75, -0.15);
-    bucket.castShadow = true;
-    animatedParts.push({ obj: bucket, baseY: 1.75, bob: 0.38, speed: 2.2 });
+    const leg1 = new THREE.Mesh(legGeo, MAT.timber);
+    leg1.position.set(craneX - 0.35, 1.05, craneZ - 0.35);
+    leg1.rotation.set(0.22, 0, -0.22);
+    leg1.castShadow = true;
 
-    const rail1 = new THREE.Mesh(new THREE.BoxGeometry(width * 0.72, 0.08, 0.08), MAT.wallTrim);
-    rail1.position.set(0.05, 0.18, depth * 0.26);
-    const rail2 = new THREE.Mesh(new THREE.BoxGeometry(width * 0.72, 0.08, 0.08), MAT.wallTrim);
-    rail2.position.set(0.05, 0.18, depth * 0.38);
+    const leg2 = new THREE.Mesh(legGeo, MAT.timber);
+    leg2.position.set(craneX + 0.35, 1.05, craneZ - 0.35);
+    leg2.rotation.set(0.22, 0, 0.22);
+    leg2.castShadow = true;
 
+    const leg3 = new THREE.Mesh(legGeo, MAT.timber);
+    leg3.position.set(craneX, 1.05, craneZ + 0.42);
+    leg3.rotation.set(-0.26, 0, 0);
+    leg3.castShadow = true;
+
+    // Подвесной трос и каменный блок (плавно поднимается и опускается)
+    const hoistGroup = new THREE.Group();
+    hoistGroup.position.set(craneX, 1.15, craneZ);
+
+    const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.85, 4), MAT.wallTrim);
+    rope.position.y = 0.42;
+    const liftedStone = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.32, 0.42), MAT.stoneLight);
+    liftedStone.castShadow = true;
+    hoistGroup.add(rope, liftedStone);
+    animatedParts.push({ obj: hoistGroup, baseY: 1.05, bob: 0.24, speed: 2.0 });
+
+    // 4. Аккуратная гружёная тележка у переднего края (к дороге)
     const cart = new THREE.Group();
-    cart.position.set(0.05, 0.36, depth * 0.32);
-    const cartBox = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.34, 0.44), MAT.timber);
-    cartBox.castShadow = true;
-    const ore = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), MAT.stoneLight);
-    ore.position.y = 0.2;
-    cart.add(cartBox, ore);
-    animatedParts.push({ obj: cart, baseY: 0.36, bob: 0.03, speed: 5.0 });
+    cart.position.set(width * 0.16, 0.28, depth * 0.34);
+    const cartBed = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.18, 0.46), MAT.plank);
+    cartBed.castShadow = true;
+    const cargo1 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.34), MAT.stoneLight);
+    cargo1.position.set(-0.15, 0.2, 0);
+    const cargo2 = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.22, 0.32), MAT.rock);
+    cargo2.position.set(0.15, 0.19, 0);
 
-    const block1 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.32, 0.35), MAT.stoneLight);
-    block1.position.set(width * 0.34, 0.32, -depth * 0.32);
-    const block2 = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.32, 0.32), MAT.stoneLight);
-    block2.position.set(width * 0.34, 0.64, -depth * 0.32);
+    const wheelGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.07, 10);
+    wheelGeo.rotateX(Math.PI / 2);
+    [[-0.22, -0.25], [0.22, -0.25], [-0.22, 0.25], [0.22, 0.25]].forEach(([wx, wz]) => {
+        const wheel = new THREE.Mesh(wheelGeo, MAT.timber);
+        wheel.position.set(wx, -0.08, wz);
+        cart.add(wheel);
+    });
+    cart.add(cartBed, cargo1, cargo2);
 
-    group.add(pit, rock1, rock2, rock3, mast, brace, arm, drum, bucket, rail1, rail2, cart, block1, block2);
+    group.add(yard, shedRoof, workbench, workBlock, rockMain, rockSide, leg1, leg2, leg3, hoistGroup, cart);
     group.rotation.y = getRotationFacingRoad(gx, gz, cellW, cellH);
     return group;
 }
+
 
 function buildHallDetailed(width, depth, gx, gz, cellW, cellH) {
     const group = new THREE.Group();
