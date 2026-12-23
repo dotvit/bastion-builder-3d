@@ -1,0 +1,311 @@
+import * as THREE from 'three';
+import { MAX_GRID, CELL_SIZE } from './config.js';
+import { state, gridToWorld, totalWorldSize } from './state.js';
+import { scene, ground } from './scene.js';
+
+// --- 1. ЖИВАЯ ПРИРОДА (InstancedMesh для цветов, травинок и камушков) ---
+const natureProps = [];
+let flowersInst = null;
+let pebblesInst = null;
+const dummy = new THREE.Object3D();
+
+export function initProceduralNature() {
+    const flowerColors = [0xffffff, 0xffeb3b, 0xff8a80, 0x80d8ff];
+    const flowerGeo = new THREE.DodecahedronGeometry(0.14, 0);
+    const flowerMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+
+    const pebbleGeo = new THREE.DodecahedronGeometry(0.22, 0);
+    const pebbleMat = new THREE.MeshLambertMaterial({ color: 0x90a4ae });
+
+    for (let gx = 1; gx < MAX_GRID - 1; gx++) {
+        for (let gz = 1; gz < MAX_GRID - 1; gz++) {
+            if (state.gridData[gx][gz] !== null) continue;
+            if (Math.random() > 0.34) continue;
+
+            const pos = gridToWorld(gx, gz, 1, 1);
+            const count = 1 + Math.floor(Math.random() * 2);
+
+            for (let k = 0; k < count; k++) {
+                const ox = (Math.random() - 0.5) * (CELL_SIZE * 0.78);
+                const oz = (Math.random() - 0.5) * (CELL_SIZE * 0.78);
+                const isFlower = Math.random() > 0.25;
+
+                natureProps.push({
+                    gx, gz,
+                    x: pos.x + ox,
+                    z: pos.z + oz,
+                    isFlower,
+                    scale: 0.7 + Math.random() * 0.65,
+                    rot: Math.random() * Math.PI * 2,
+                    colorHex: flowerColors[Math.floor(Math.random() * flowerColors.length)],
+                    hidden: false
+                });
+            }
+        }
+    }
+
+    const flowers = natureProps.filter(p => p.isFlower);
+    const pebbles = natureProps.filter(p => !p.isFlower);
+
+    flowersInst = new THREE.InstancedMesh(flowerGeo, flowerMat, Math.max(1, flowers.length));
+    flowers.forEach((f, idx) => {
+        f.instIdx = idx;
+        dummy.position.set(f.x, 0.08, f.z);
+        dummy.rotation.set(0, f.rot, 0);
+        dummy.scale.set(f.scale, f.scale * 0.7, f.scale);
+        dummy.updateMatrix();
+        flowersInst.setMatrixAt(idx, dummy.matrix);
+        flowersInst.setColorAt(idx, new THREE.Color(f.colorHex));
+    });
+    flowersInst.instanceMatrix.needsUpdate = true;
+    if (flowersInst.instanceColor) flowersInst.instanceColor.needsUpdate = true;
+    scene.add(flowersInst);
+
+    pebblesInst = new THREE.InstancedMesh(pebbleGeo, pebbleMat, Math.max(1, pebbles.length));
+    pebbles.forEach((p, idx) => {
+        p.instIdx = idx;
+        dummy.position.set(p.x, 0.08, p.z);
+        dummy.rotation.set(0, p.rot, 0);
+        dummy.scale.set(p.scale * 1.2, p.scale * 0.6, p.scale);
+        dummy.updateMatrix();
+        pebblesInst.setMatrixAt(idx, dummy.matrix);
+    });
+    pebblesInst.instanceMatrix.needsUpdate = true;
+    scene.add(pebblesInst);
+}
+
+let natureCheckTimer = 0;
+function updateNatureVisibility(dt) {
+    natureCheckTimer -= dt;
+    if (natureCheckTimer > 0) return;
+    natureCheckTimer = 0.5;
+
+    let flowersDirty = false;
+    let pebblesDirty = false;
+
+    for (let i = 0; i < natureProps.length; i++) {
+        const p = natureProps[i];
+        const shouldHide = state.gridData[p.gx][p.gz] !== null;
+        if (shouldHide !== p.hidden) {
+            p.hidden = shouldHide;
+            dummy.position.set(p.x, shouldHide ? -5 : 0.08, p.z);
+            dummy.rotation.set(0, p.rot, 0);
+            const s = shouldHide ? 0.001 : p.scale;
+            dummy.scale.set(s, s * 0.7, s);
+            dummy.updateMatrix();
+
+            if (p.isFlower && flowersInst) {
+                flowersInst.setMatrixAt(p.instIdx, dummy.matrix);
+                flowersDirty = true;
+            } else if (!p.isFlower && pebblesInst) {
+                pebblesInst.setMatrixAt(p.instIdx, dummy.matrix);
+                pebblesDirty = true;
+            }
+        }
+    }
+
+    if (flowersDirty && flowersInst) flowersInst.instanceMatrix.needsUpdate = true;
+    if (pebblesDirty && pebblesInst) pebblesInst.instanceMatrix.needsUpdate = true;
+}
+
+// --- 2. ПОГОДА (Дождь и тёплый листопад) ---
+let weatherMode = 'clear'; // 'clear' | 'rain' | 'leaves'
+let weatherTimer = 25;
+
+const RAIN_COUNT = 320;
+const rainGeo = new THREE.BufferGeometry();
+const rainPositions = new Float32Array(RAIN_COUNT * 3);
+for (let i = 0; i < RAIN_COUNT; i++) {
+    rainPositions[i * 3] = (Math.random() - 0.5) * 70;
+    rainPositions[i * 3 + 1] = Math.random() * 28;
+    rainPositions[i * 3 + 2] = (Math.random() - 0.5) * 70;
+}
+rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+const rainPoints = new THREE.Points(
+    rainGeo,
+    new THREE.PointsMaterial({ color: 0xb3e5fc, size: 0.25, transparent: true, opacity: 0.75 })
+);
+rainPoints.visible = false;
+scene.add(rainPoints);
+
+const LEAF_COUNT = 60;
+const leafGeo = new THREE.PlaneGeometry(0.24, 0.14);
+const leafMat = new THREE.MeshBasicMaterial({ color: 0xffb300, side: THREE.DoubleSide });
+const leavesInst = new THREE.InstancedMesh(leafGeo, leafMat, LEAF_COUNT);
+const leavesData = [];
+for (let i = 0; i < LEAF_COUNT; i++) {
+    leavesData.push({
+        x: (Math.random() - 0.5) * 65,
+        y: 2 + Math.random() * 18,
+        z: (Math.random() - 0.5) * 65,
+        phase: Math.random() * Math.PI * 2,
+        speed: 1.2 + Math.random() * 1.1
+    });
+}
+leavesInst.visible = false;
+scene.add(leavesInst);
+
+function updateWeather(dt) {
+    weatherTimer -= dt;
+    if (weatherTimer <= 0) {
+        if (weatherMode === 'clear') {
+            weatherMode = Math.random() > 0.45 ? 'rain' : 'leaves';
+            weatherTimer = 22 + Math.random() * 15;
+        } else {
+            weatherMode = 'clear';
+            weatherTimer = 35 + Math.random() * 25;
+        }
+        rainPoints.visible = (weatherMode === 'rain');
+        leavesInst.visible = (weatherMode === 'leaves');
+
+        if (ground && ground.material) {
+            ground.material.roughness = weatherMode === 'rain' ? 0.55 : 0.92;
+            ground.material.color.setHex(weatherMode === 'rain' ? 0xdcedc8 : 0xffffff);
+        }
+    }
+
+    if (weatherMode === 'rain') {
+        const pos = rainGeo.attributes.position.array;
+        for (let i = 0; i < RAIN_COUNT; i++) {
+            pos[i * 3 + 1] -= 26 * dt;
+            pos[i * 3] -= 2.5 * dt;
+            if (pos[i * 3 + 1] < 0) {
+                pos[i * 3 + 1] = 26 + Math.random() * 4;
+                pos[i * 3] = (Math.random() - 0.5) * 70;
+            }
+        }
+        rainGeo.attributes.position.needsUpdate = true;
+    } else if (weatherMode === 'leaves') {
+        for (let i = 0; i < LEAF_COUNT; i++) {
+            const lf = leavesData[i];
+            lf.y -= lf.speed * dt;
+            lf.phase += dt * 2.5;
+            lf.x += Math.sin(lf.phase) * 1.4 * dt + 0.8 * dt;
+            if (lf.y < 0.1) {
+                lf.y = 16 + Math.random() * 6;
+                lf.x = (Math.random() - 0.5) * 65;
+            }
+            dummy.position.set(lf.x, lf.y, lf.z);
+            dummy.rotation.set(lf.phase, lf.phase * 0.7, lf.phase * 0.4);
+            dummy.scale.set(1, 1, 1);
+            dummy.updateMatrix();
+            leavesInst.setMatrixAt(i, dummy.matrix);
+        }
+        leavesInst.instanceMatrix.needsUpdate = true;
+    }
+}
+// --- 3. ЖИВЫЕ ГОРОЖАНЕ НА ДОРОГАХ ---
+const citizens = [];
+const CITIZEN_COLORS = [0x1e88e5, 0xe53935, 0x8e24aa, 0xfb8c00, 0x00897b, 0x6d4c41];
+const BODY_GEO = new THREE.CylinderGeometry(0.14, 0.18, 0.55, 6);
+const HEAD_GEO = new THREE.SphereGeometry(0.14, 8, 8);
+const HEAD_MAT = new THREE.MeshLambertMaterial({ color: 0xffccbc });
+
+function getRoadNeighbors(gx, gz) {
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const res = [];
+    for (let i = 0; i < dirs.length; i++) {
+        const nx = gx + dirs[i][0];
+        const nz = gz + dirs[i][1];
+        if (nx >= 0 && nx < MAX_GRID && nz >= 0 && nz < MAX_GRID) {
+            const cell = state.gridData[nx][nz];
+            if (cell && cell.type === 'road') res.push({ gx: nx, gz: nz });
+        }
+    }
+    return res;
+}
+
+function spawnCitizenOnRoad() {
+    const roadCells = state.buildingsList.filter(b => b.type === 'road');
+    if (roadCells.length < 2) return;
+
+    const start = roadCells[Math.floor(Math.random() * roadCells.length)];
+    const pos = gridToWorld(start.gx, start.gz, 1, 1);
+    const laneOffset = (Math.random() - 0.5) * 0.45;
+
+    const group = new THREE.Group();
+    const tunicMat = new THREE.MeshLambertMaterial({
+        color: CITIZEN_COLORS[Math.floor(Math.random() * CITIZEN_COLORS.length)]
+    });
+    const body = new THREE.Mesh(BODY_GEO, tunicMat);
+    body.position.y = 0.35;
+    body.castShadow = true;
+
+    const head = new THREE.Mesh(HEAD_GEO, HEAD_MAT);
+    head.position.y = 0.72;
+    group.add(body, head);
+    group.position.set(pos.x + laneOffset, 0.05, pos.z + laneOffset);
+    scene.add(group);
+
+    citizens.push({
+        mesh: group,
+        curGx: start.gx,
+        curGz: start.gz,
+        prevGx: -1,
+        prevGz: -1,
+        targetPos: new THREE.Vector3(pos.x + laneOffset, 0.05, pos.z + laneOffset),
+        laneOffset,
+        speed: 1.8 + Math.random() * 0.7,
+        walkPhase: Math.random() * Math.PI * 2
+    });
+}
+
+function updateCitizens(dt, isNight) {
+    // Количество гуляющих пропорционально населению (до 18 человек днём, ночью прячутся)
+    const desiredCount = isNight ? 0 : Math.min(18, Math.floor(state.resources.civilians * 0.8));
+
+    while (citizens.length > desiredCount) {
+        const rem = citizens.pop();
+        scene.remove(rem.mesh);
+    }
+
+    if (citizens.length < desiredCount && Math.random() < 0.05) {
+        spawnCitizenOnRoad();
+    }
+
+    for (let i = citizens.length - 1; i >= 0; i--) {
+        const c = citizens[i];
+        const cell = state.gridData[c.curGx]?.[c.curGz];
+        if (!cell || cell.type !== 'road') {
+            scene.remove(c.mesh);
+            citizens.splice(i, 1);
+            continue;
+        }
+
+        const dx = c.targetPos.x - c.mesh.position.x;
+        const dz = c.targetPos.z - c.mesh.position.z;
+        const dist = Math.hypot(dx, dz);
+
+        if (dist < 0.15) {
+            const neighbors = getRoadNeighbors(c.curGx, c.curGz);
+            if (neighbors.length === 0) continue;
+
+            // Стараемся идти вперёд, а не разворачиваться на месте
+            const forward = neighbors.filter(n => !(n.gx === c.prevGx && n.gz === c.prevGz));
+            const pool = forward.length > 0 ? forward : neighbors;
+            const next = pool[Math.floor(Math.random() * pool.length)];
+
+            c.prevGx = c.curGx;
+            c.prevGz = c.curGz;
+            c.curGx = next.gx;
+            c.curGz = next.gz;
+
+            const wPos = gridToWorld(next.gx, next.gz, 1, 1);
+            c.targetPos.set(wPos.x + c.laneOffset, 0.05, wPos.z + c.laneOffset);
+        } else {
+            c.mesh.position.x += (dx / dist) * c.speed * dt;
+            c.mesh.position.z += (dz / dist) * c.speed * dt;
+            c.mesh.rotation.y = Math.atan2(dx, dz);
+
+            // Лёгкое покачивание шага
+            c.walkPhase += dt * 11;
+            c.mesh.position.y = 0.05 + Math.abs(Math.sin(c.walkPhase)) * 0.06;
+        }
+    }
+}
+
+export function updateAtmosphere(dt, isNight) {
+    updateNatureVisibility(dt);
+    updateWeather(dt);
+    updateCitizens(dt, isNight);
+}
