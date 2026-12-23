@@ -9,15 +9,18 @@ let unlockedRadius = 10;
 const resources = {
     gold: 200,
     wood: 150,
-    stone: 50
+    stone: 50,
+    population: 0,
+    maxPopulation: 0,
+    freeWorkers: 0
 };
 
 const BUILDING_CONFIG = {
     road:    { name: 'Дорога',      cost: { gold: 5, wood: 0, stone: 0 },    income: {} },
-    house:   { name: 'Жилой дом',   cost: { gold: 20, wood: 15, stone: 0 },  income: { gold: 2 } },
-    sawmill: { name: 'Лесопилка',   cost: { gold: 30, wood: 10, stone: 0 },  income: { wood: 3 }, reqResource: 'forest' },
-    quarry:  { name: 'Каменоломня', cost: { gold: 40, wood: 30, stone: 0 },  income: { stone: 2 }, reqResource: 'rock' },
-    hall:    { name: 'Ратуша',      cost: { gold: 100, wood: 50, stone: 25 }, income: { gold: 5 } }
+    hall:    { name: 'Ратуша',      cost: { gold: 100, wood: 50, stone: 25 }, income: { gold: 5 }, baseHousing: 4, housingPerLvl: 2 },
+    house:   { name: 'Жилой дом',   cost: { gold: 20, wood: 15, stone: 0 },  income: { gold: 2 }, baseHousing: 4, housingPerLvl: 2 },
+    sawmill: { name: 'Лесопилка',   cost: { gold: 30, wood: 10, stone: 0 },  income: { wood: 3 }, reqResource: 'forest', baseWorkers: 2, workersPerLvl: 1 },
+    quarry:  { name: 'Каменоломня', cost: { gold: 40, wood: 30, stone: 0 },  income: { stone: 2 }, reqResource: 'rock',   baseWorkers: 2, workersPerLvl: 1 }
 };
 
 const gridData = Array.from({ length: MAX_GRID }, () => Array(MAX_GRID).fill(null));
@@ -25,10 +28,50 @@ const buildingsList = [];
 let currentTool = { type: 'select', w: 1, h: 1 };
 let selectedBuilding = null;
 
+function getBuildingHousing(b) {
+    const cfg = BUILDING_CONFIG[b.type];
+    if (!cfg.baseHousing) return 0;
+    return cfg.baseHousing + (b.level - 1) * cfg.housingPerLvl;
+}
+
+function getBuildingRequiredWorkers(b) {
+    const cfg = BUILDING_CONFIG[b.type];
+    if (!cfg.baseWorkers) return 0;
+    return cfg.baseWorkers + (b.level - 1) * cfg.workersPerLvl;
+}
+
+function recalculatePopulation() {
+    let totalHousing = 0;
+    buildingsList.forEach(b => {
+        totalHousing += getBuildingHousing(b);
+    });
+    resources.maxPopulation = totalHousing;
+    if (resources.population > resources.maxPopulation) {
+        resources.population = resources.maxPopulation;
+    }
+
+    let remainingPeople = resources.population;
+    buildingsList.forEach(b => {
+        const needed = getBuildingRequiredWorkers(b);
+        if (needed > 0) {
+            const assigned = Math.min(remainingPeople, needed);
+            b.assignedWorkers = assigned;
+            remainingPeople -= assigned;
+        } else {
+            b.assignedWorkers = 0;
+        }
+    });
+    resources.freeWorkers = remainingPeople;
+}
+
 function updateResourceUI() {
+    recalculatePopulation();
     document.getElementById('res-gold').innerText = Math.floor(resources.gold);
     document.getElementById('res-wood').innerText = Math.floor(resources.wood);
     document.getElementById('res-stone').innerText = Math.floor(resources.stone);
+    document.getElementById('res-free-pop').innerText = resources.freeWorkers;
+    document.getElementById('res-pop').innerText = resources.population;
+    document.getElementById('res-max-pop').innerText = resources.maxPopulation;
 }
 updateResourceUI();
 
@@ -45,7 +88,6 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
 
-// Камера без инерции и с фиксированным изометрическим углом наклона
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = false;
 const FIXED_POLAR_ANGLE = Math.PI / 3.2;
@@ -194,9 +236,10 @@ function closeUpgradePanel() {
 
 function openUpgradePanel(building) {
     selectedBuilding = building;
+    recalculatePopulation();
+
     const cfg = BUILDING_CONFIG[building.type];
-    const panel = document.getElementById('upgrade-panel');
-    panel.classList.remove('hidden');
+    document.getElementById('upgrade-panel').classList.remove('hidden');
 
     if (selectionBox) scene.remove(selectionBox);
     const boxW = building.w * CELL_SIZE;
@@ -212,21 +255,39 @@ function openUpgradePanel(building) {
     document.getElementById('upg-level').innerText = building.level;
     document.getElementById('upg-tier').innerText = `Эпоха ${tier}`;
 
-    const curMult = 1 + (building.level - 1) * 0.25;
-    const nextMult = 1 + building.level * 0.25;
+    const workersEl = document.getElementById('upg-workers');
     const statEl = document.getElementById('upg-stat');
     const nextEl = document.getElementById('upg-next');
 
-    if (cfg.income.gold) {
-        statEl.innerText = `Доход: +${(cfg.income.gold * curMult).toFixed(1)} 🪙/сек`;
+    const curMult = 1 + (building.level - 1) * 0.25;
+    const nextMult = 1 + building.level * 0.25;
+
+    if (cfg.baseHousing) {
+        const curCap = getBuildingHousing(building);
+        const nextCap = curCap + cfg.housingPerLvl;
+        workersEl.innerText = `Жилых мест: ${curCap} чел. (след. ур: ${nextCap})`;
+        workersEl.style.color = '#2e7d32';
+        statEl.innerText = `Налог: +${(cfg.income.gold * curMult).toFixed(1)} 🪙/сек`;
         nextEl.innerText = `После апгрейда: +${(cfg.income.gold * nextMult).toFixed(1)} 🪙/сек`;
-    } else if (cfg.income.wood) {
-        statEl.innerText = `Добыча: +${(cfg.income.wood * curMult).toFixed(1)} 🪵/сек`;
-        nextEl.innerText = `После апгрейда: +${(cfg.income.wood * nextMult).toFixed(1)} 🪵/сек`;
-    } else if (cfg.income.stone) {
-        statEl.innerText = `Добыча: +${(cfg.income.stone * curMult).toFixed(1)} 🪨/сек`;
-        nextEl.innerText = `После апгрейда: +${(cfg.income.stone * nextMult).toFixed(1)} 🪨/сек`;
+    } else if (cfg.baseWorkers) {
+        const reqW = getBuildingRequiredWorkers(building);
+        const curW = building.assignedWorkers || 0;
+        const eff = reqW > 0 ? (curW / reqW) : 1;
+        workersEl.innerText = curW < reqW
+            ? `⚠️ Рабочие: ${curW}/${reqW} (не хватает людей!)`
+            : `👷 Рабочие: ${curW}/${reqW} (100% штат)`;
+        workersEl.style.color = curW < reqW ? '#d32f2f' : '#2e7d32';
+
+        if (cfg.income.wood) {
+            statEl.innerText = `Добыча: +${(cfg.income.wood * curMult * eff).toFixed(1)} 🪵/сек`;
+            nextEl.innerText = `Макс. на след. ур: +${(cfg.income.wood * nextMult).toFixed(1)} 🪵/сек`;
+        } else if (cfg.income.stone) {
+            statEl.innerText = `Добыча: +${(cfg.income.stone * curMult * eff).toFixed(1)} 🪨/сек`;
+            nextEl.innerText = `Макс. на след. ур: +${(cfg.income.stone * nextMult).toFixed(1)} 🪨/сек`;
+        }
     } else {
+        workersEl.innerText = 'Рабочие не требуются';
+        workersEl.style.color = '#555';
         statEl.innerText = 'Инфраструктура города';
         nextEl.innerText = `Прочность: +${building.level * 25}%`;
     }
@@ -254,7 +315,7 @@ function applyBuildingVisualTier(building) {
     }
 }
 
-// --- КУРСОР ПРЕДПРОСМОТРА ---
+// --- КУРСОР ПРЕДПРОСМОТРА И ПРОВЕРКИ ---
 const previewMat = new THREE.MeshBasicMaterial({ color: 0x00ff00, transparent: true, opacity: 0.5 });
 const previewMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), previewMat);
 previewMesh.visible = false;
@@ -281,7 +342,6 @@ function resetToSelectTool() {
     });
 }
 
-// --- КООРДИНАТЫ И ПРОВЕРКА УСЛОВИЙ СТРОИТЕЛЬСТВА ---
 const raycaster = new THREE.Raycaster();
 const mouse = new THREE.Vector2();
 let hoverGridPos = null;
@@ -328,7 +388,6 @@ function canBuild(gx, gz, w, h, type) {
     return true;
 }
 
-// --- 3D-МОДЕЛИ ЗДАНИЙ ---
 function createBuildingMesh(type, w, h) {
     const width = w * CELL_SIZE - 0.15;
     const depth = h * CELL_SIZE - 0.15;
@@ -460,20 +519,15 @@ window.addEventListener('pointerup', (e) => {
     if (e.button !== 0 || !hoverGridPos) return;
     const { gx, gz } = hoverGridPos;
 
-    // Режим выбора здания для прокачки
     if (currentTool.type === 'select') {
         if (gx >= 0 && gx < MAX_GRID && gz >= 0 && gz < MAX_GRID) {
             const target = gridData[gx][gz];
-            if (target && !target.isResource) {
-                openUpgradePanel(target);
-            } else {
-                closeUpgradePanel();
-            }
+            if (target && !target.isResource) openUpgradePanel(target);
+            else closeUpgradePanel();
         }
         return;
     }
 
-    // Режим сноса
     if (currentTool.type === 'delete') {
         if (gx >= 0 && gx < MAX_GRID && gz >= 0 && gz < MAX_GRID) {
             const target = gridData[gx][gz];
@@ -499,13 +553,11 @@ window.addEventListener('pointerup', (e) => {
         return;
     }
 
-    // Режим строительства
     if (canBuild(gx, gz, currentTool.w, currentTool.h, currentTool.type)) {
         const cfg = BUILDING_CONFIG[currentTool.type];
         resources.gold -= cfg.cost.gold;
         resources.wood -= cfg.cost.wood;
         resources.stone -= cfg.cost.stone;
-        updateResourceUI();
 
         const mesh = createBuildingMesh(currentTool.type, currentTool.w, currentTool.h);
         const worldPos = gridToWorld(gx, gz, currentTool.w, currentTool.h);
@@ -515,12 +567,14 @@ window.addEventListener('pointerup', (e) => {
         const buildingObj = {
             type: currentTool.type,
             level: 1,
+            assignedWorkers: 0,
             gx, gz,
             w: currentTool.w,
             h: currentTool.h,
             mesh
         };
         buildingsList.push(buildingObj);
+        updateResourceUI();
 
         for (let x = gx; x < gx + currentTool.w; x++) {
             for (let z = gz; z < gz + currentTool.h; z++) {
@@ -541,10 +595,10 @@ document.getElementById('btn-upgrade').addEventListener('click', () => {
     resources.gold -= cost.gold;
     resources.wood -= cost.wood;
     resources.stone -= cost.stone;
-    updateResourceUI();
 
     selectedBuilding.level += 1;
     applyBuildingVisualTier(selectedBuilding);
+    updateResourceUI();
     openUpgradePanel(selectedBuilding);
 });
 
@@ -580,16 +634,37 @@ document.getElementById('btn-expand').addEventListener('click', (e) => {
     }
 });
 
+// --- РОЖДЕНИЕ ЖИТЕЛЕЙ В РАТУШЕ (РАЗ В 3 СЕКУНДЫ) ---
+setInterval(() => {
+    const hasHall = buildingsList.some(b => b.type === 'hall');
+    if (hasHall && resources.population < resources.maxPopulation) {
+        resources.population += 1;
+        updateResourceUI();
+        if (selectedBuilding) openUpgradePanel(selectedBuilding);
+    }
+}, 3000);
+
 // --- ЭКОНОМИЧЕСКИЙ ТИК (РАЗ В СЕКУНДУ) ---
 setInterval(() => {
+    recalculatePopulation();
     let changed = false;
+
     buildingsList.forEach(b => {
-        const inc = BUILDING_CONFIG[b.type].income;
+        const cfg = BUILDING_CONFIG[b.type];
+        const inc = cfg.income;
         const mult = 1 + (b.level - 1) * 0.25;
-        if (inc.gold) { resources.gold += inc.gold * mult; changed = true; }
-        if (inc.wood) { resources.wood += inc.wood * mult; changed = true; }
-        if (inc.stone) { resources.stone += inc.stone * mult; changed = true; }
+
+        // Если зданию нужны рабочие, эффективность зависит от укомплектованности штата
+        const reqW = getBuildingRequiredWorkers(b);
+        const eff = reqW > 0 ? ((b.assignedWorkers || 0) / reqW) : 1;
+
+        if (eff > 0) {
+            if (inc.gold) { resources.gold += inc.gold * mult * eff; changed = true; }
+            if (inc.wood) { resources.wood += inc.wood * mult * eff; changed = true; }
+            if (inc.stone) { resources.stone += inc.stone * mult * eff; changed = true; }
+        }
     });
+
     if (changed) {
         updateResourceUI();
         if (selectedBuilding) {
