@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CELL_SIZE } from './config.js';
+import { MAX_GRID, CELL_SIZE } from './config.js';
 import { state, gridToWorld } from './state.js';
 import { scene } from './scene.js';
 
@@ -9,14 +9,18 @@ const MAT = {
     plank:       new THREE.MeshLambertMaterial({ color: 0xa1887f }),
     crown:       new THREE.MeshLambertMaterial({ color: 0x2e7d32 }),
     crownLight:  new THREE.MeshLambertMaterial({ color: 0x43a047 }),
+    bush:        new THREE.MeshLambertMaterial({ color: 0x558b2f }),
     rock:        new THREE.MeshLambertMaterial({ color: 0x757575 }),
     stoneDark:   new THREE.MeshLambertMaterial({ color: 0x546e7a }),
     stoneLight:  new THREE.MeshLambertMaterial({ color: 0xb0bec5 }),
-    road:        new THREE.MeshLambertMaterial({ color: 0x78909c }),
+    road:        new THREE.MeshLambertMaterial({ color: 0x8d99ae }),
+    curb:        new THREE.MeshLambertMaterial({ color: 0x5c677d }),
     wall:        new THREE.MeshLambertMaterial({ color: 0x90a4ae }),
     wallTrim:    new THREE.MeshLambertMaterial({ color: 0x455a64 }),
     towerBase:   new THREE.MeshLambertMaterial({ color: 0x78909c }),
     towerTop:    new THREE.MeshLambertMaterial({ color: 0xc62828 }),
+    guardArmor:  new THREE.MeshLambertMaterial({ color: 0x1e88e5 }),
+    guardHelm:   new THREE.MeshLambertMaterial({ color: 0xeceff1 }),
     barracksB:   new THREE.MeshLambertMaterial({ color: 0xb71c1c }),
     barracksR:   new THREE.MeshLambertMaterial({ color: 0x37474f }),
     houseWall:   new THREE.MeshLambertMaterial({ color: 0xfff8e1 }),
@@ -34,6 +38,7 @@ const MAT = {
     marketFloor: new THREE.MeshLambertMaterial({ color: 0xcfd8dc }),
     marketRoof1: new THREE.MeshLambertMaterial({ color: 0xff8f00 }),
     marketRoof2: new THREE.MeshLambertMaterial({ color: 0x00897b }),
+    water:       new THREE.MeshLambertMaterial({ color: 0x29b6f6 }),
     sawBlade:    new THREE.MeshLambertMaterial({ color: 0xeceff1 }),
     gold:        new THREE.MeshLambertMaterial({ color: 0xffca28 }),
     hallB:       new THREE.MeshLambertMaterial({ color: 0xffe082 }),
@@ -42,10 +47,14 @@ const MAT = {
     lairCrystal: new THREE.MeshBasicMaterial({ color: 0xd500f9 }),
     monumentSt:  new THREE.MeshLambertMaterial({ color: 0xeceff1 }),
     monumentGd:  new THREE.MeshLambertMaterial({ color: 0xffd54f }),
-    windowOn:    new THREE.MeshBasicMaterial({ color: 0xffeb3b })
+    windowOn:    new THREE.MeshBasicMaterial({ color: 0xffeb3b }),
+    smoke:       new THREE.MeshBasicMaterial({ color: 0xf5f5f5, transparent: true, opacity: 0.55 })
 };
 
 const animatedParts = [];
+const smokeEmitters = [];
+const smokePuffs = [];
+const smokeGeo = new THREE.DodecahedronGeometry(0.18, 0);
 
 export function updateProceduralAnimations(dt) {
     for (let i = animatedParts.length - 1; i >= 0; i--) {
@@ -67,6 +76,119 @@ export function updateProceduralAnimations(dt) {
             item.obj.rotation.y += item.speed * dt;
         }
     }
+
+    state.buildingsList.forEach(b => {
+        if (b.type === 'tower' && b.guardMesh) {
+            b.guardMesh.visible = !b.isBroken && (b.assignedSoldiers || 0) > 0;
+        }
+    });
+
+    for (let i = smokeEmitters.length - 1; i >= 0; i--) {
+        const em = smokeEmitters[i];
+        if (!em.parent || !em.parent.parent) {
+            smokeEmitters.splice(i, 1);
+            continue;
+        }
+        em.timer -= dt;
+        if (em.timer <= 0) {
+            em.timer = 1.4 + Math.random() * 0.8;
+            const worldPos = new THREE.Vector3();
+            em.obj.getWorldPosition(worldPos);
+            const puff = new THREE.Mesh(smokeGeo, MAT.smoke.clone());
+            puff.position.copy(worldPos);
+            scene.add(puff);
+            smokePuffs.push({ mesh: puff, life: 0, maxLife: 2.4 });
+        }
+    }
+
+    for (let i = smokePuffs.length - 1; i >= 0; i--) {
+        const p = smokePuffs[i];
+        p.life += dt;
+        if (p.life >= p.maxLife) {
+            scene.remove(p.mesh);
+            p.mesh.material.dispose();
+            smokePuffs.splice(i, 1);
+        } else {
+            const t = p.life / p.maxLife;
+            p.mesh.position.y += 0.9 * dt;
+            p.mesh.position.x += 0.35 * dt;
+            const s = 0.7 + t * 1.6;
+            p.mesh.scale.set(s, s, s);
+            p.mesh.material.opacity = 0.55 * (1 - t);
+        }
+    }
+}
+function isRoadAt(gx, gz) {
+    if (gx < 0 || gx >= MAX_GRID || gz < 0 || gz >= MAX_GRID) return false;
+    const cell = state.gridData[gx][gz];
+    return Boolean(cell && cell.type === 'road');
+}
+
+export function createRoadMesh(gx, gz) {
+    const group = new THREE.Group();
+    const s = CELL_SIZE;
+
+    const base = new THREE.Mesh(new THREE.BoxGeometry(s, 0.1, s), MAT.road);
+    base.position.y = 0.05;
+    base.receiveShadow = true;
+    group.add(base);
+
+    const n = isRoadAt(gx, gz - 1);
+    const south = isRoadAt(gx, gz + 1);
+    const w = isRoadAt(gx - 1, gz);
+    const e = isRoadAt(gx + 1, gz);
+    const neighbors = (n ? 1 : 0) + (south ? 1 : 0) + (w ? 1 : 0) + (e ? 1 : 0);
+
+    const curbH = 0.16;
+    const curbT = 0.16;
+    if (!n) {
+        const c = new THREE.Mesh(new THREE.BoxGeometry(s, curbH, curbT), MAT.curb);
+        c.position.set(0, curbH / 2, -s / 2 + curbT / 2);
+        group.add(c);
+    }
+    if (!south) {
+        const c = new THREE.Mesh(new THREE.BoxGeometry(s, curbH, curbT), MAT.curb);
+        c.position.set(0, curbH / 2, s / 2 - curbT / 2);
+        group.add(c);
+    }
+    if (!w) {
+        const c = new THREE.Mesh(new THREE.BoxGeometry(curbT, curbH, s), MAT.curb);
+        c.position.set(-s / 2 + curbT / 2, curbH / 2, 0);
+        group.add(c);
+    }
+    if (!e) {
+        const c = new THREE.Mesh(new THREE.BoxGeometry(curbT, curbH, s), MAT.curb);
+        c.position.set(s / 2 - curbT / 2, curbH / 2, 0);
+        group.add(c);
+    }
+
+    if (neighbors >= 3) {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 1.4, 6), MAT.timber);
+        pole.position.set(s * 0.36, 0.7, s * 0.36);
+        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.25, 0.22), MAT.windowOn);
+        lamp.position.set(s * 0.36, 1.45, s * 0.36);
+        group.add(pole, lamp);
+    }
+
+    return group;
+}
+
+export function refreshRoadsAround(gx, gz) {
+    const coords = [
+        [gx, gz], [gx, gz - 1], [gx, gz + 1], [gx - 1, gz], [gx + 1, gz]
+    ];
+    coords.forEach(([x, z]) => {
+        if (x < 0 || x >= MAX_GRID || z < 0 || z >= MAX_GRID) return;
+        const cell = state.gridData[x][z];
+        if (cell && cell.type === 'road') {
+            scene.remove(cell.mesh);
+            const newMesh = createRoadMesh(x, z);
+            const pos = gridToWorld(x, z, 1, 1);
+            newMesh.position.set(pos.x, 0, pos.z);
+            scene.add(newMesh);
+            cell.mesh = newMesh;
+        }
+    });
 }
 
 export function createHealthBar(width = 1.6, yOffset = 2.5) {
@@ -215,91 +337,88 @@ export function createMonumentMesh(stage = 0) {
     return group;
 }
 
-function buildHouseDetailed(width, depth) {
+function createPitchedRoof(w, d, height, mat) {
+    const shape = new THREE.Shape();
+    shape.moveTo(-w / 2, 0);
+    shape.lineTo(w / 2, 0);
+    shape.lineTo(0, height);
+    shape.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false });
+    geo.translate(0, 0, -d / 2);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = true;
+    return mesh;
+}
+
+function buildHouseCozy(width, depth) {
     const group = new THREE.Group();
     const roofMat = MAT.houseRoofs[Math.floor(Math.random() * MAT.houseRoofs.length)];
-    const w = width * 0.86;
-    const d = depth * 0.86;
+    const w = width * 0.76;
+    const d = depth * 0.72;
 
-    // Каменный цоколь
     const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, 0.35, d + 0.16), MAT.stoneDark);
     plinth.position.y = 0.175;
     plinth.receiveShadow = true;
 
-    // Стены
-    const walls = new THREE.Mesh(new THREE.BoxGeometry(w, 1.75, d), MAT.houseWall);
-    walls.position.y = 1.225;
+    const walls = new THREE.Mesh(new THREE.BoxGeometry(w, 1.65, d), MAT.houseWall);
+    walls.position.y = 1.175;
     walls.castShadow = true;
     walls.receiveShadow = true;
 
-    // Фахверковые деревянные балки по углам и поясу
-    const belt = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.14, d + 0.08), MAT.timber);
-    belt.position.y = 1.25;
-    const postGeo = new THREE.BoxGeometry(0.16, 1.8, 0.16);
-    const offsets = [[-w / 2, -d / 2], [w / 2, -d / 2], [-w / 2, d / 2], [w / 2, d / 2]];
-    offsets.forEach(([ox, oz]) => {
-        const post = new THREE.Mesh(postGeo, MAT.timber);
-        post.position.set(ox, 1.22, oz);
-        group.add(post);
-    });
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.12, d + 0.08), MAT.timber);
+    belt.position.y = 1.2;
 
-    // Крыша с выступающим карнизом
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(width * 0.74, 1.55, 4), roofMat);
-    roof.position.y = 2.85;
-    roof.rotation.y = Math.PI / 4;
-    roof.castShadow = true;
+    const roof = createPitchedRoof(w + 0.45, d + 0.45, 1.35, roofMat);
+    roof.position.y = 2.0;
 
-    // Дверь с козырьком
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.05, 0.14), MAT.houseDoor);
-    door.position.set(0, 0.85, d / 2 + 0.04);
-    const porchRoof = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.12, 0.45), roofMat);
-    porchRoof.position.set(0, 1.48, d / 2 + 0.18);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.52, 1.0, 0.12), MAT.houseDoor);
+    door.position.set(-w * 0.18, 0.82, d / 2 + 0.04);
+    const porch = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.1, 0.42), roofMat);
+    porch.position.set(-w * 0.18, 1.4, d / 2 + 0.18);
 
-    // Окна в деревянных рамах
-    const winPositions = [
-        [-w * 0.25, 1.15, d / 2 + 0.03],
-        [w * 0.25, 1.15, d / 2 + 0.03]
-    ];
-    winPositions.forEach(([wx, wy, wz]) => {
-        const frame = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.62, 0.1), MAT.timber);
-        frame.position.set(wx, wy, wz);
-        const glass = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.48, 0.13), MAT.windowOn);
-        glass.position.set(wx, wy, wz);
-        glass.userData.isWindow = true;
-        group.add(frame, glass);
-    });
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.6, 0.1), MAT.timber);
+    frame.position.set(w * 0.22, 1.15, d / 2 + 0.03);
+    const winFront = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.46, 0.13), MAT.windowOn);
+    winFront.position.set(w * 0.22, 1.15, d / 2 + 0.03);
+    winFront.userData.isWindow = true;
 
-    const sideWin = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.46, 0.48), MAT.windowOn);
-    sideWin.position.set(0, 1.15, 0);
-    sideWin.userData.isWindow = true;
+    const winSide = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.46, 0.46), MAT.windowOn);
+    winSide.position.set(0, 1.15, 0);
+    winSide.userData.isWindow = true;
 
-    // Кирпичный дымоход со шляпкой
-    const sideSign = Math.random() > 0.5 ? 1 : -1;
-    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.36, 1.2, 0.36), MAT.wallTrim);
-    chimney.position.set(sideSign * w * 0.22, 3.0, -d * 0.15);
-    const chimCap = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 0.48), MAT.stoneDark);
-    chimCap.position.set(sideSign * w * 0.22, 3.62, -d * 0.15);
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.34, 1.25, 0.34), MAT.wallTrim);
+    chimney.position.set(-w * 0.25, 2.75, -d * 0.15);
+    const chimTop = new THREE.Object3D();
+    chimTop.position.set(-w * 0.25, 3.45, -d * 0.15);
+    group.add(chimTop);
+    smokeEmitters.push({ obj: chimTop, parent: group, timer: Math.random() * 1.5 });
 
-    group.add(plinth, walls, belt, roof, door, porchRoof, sideWin, chimney, chimCap);
+    const bush1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), MAT.bush);
+    bush1.position.set(w * 0.56, 0.28, d * 0.35);
+    bush1.castShadow = true;
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.48, 8), MAT.plank);
+    barrel.position.set(-w * 0.54, 0.24, d * 0.32);
+    barrel.castShadow = true;
+
+    group.add(plinth, walls, belt, roof, door, porch, frame, winFront, winSide, chimney, bush1, barrel);
     group.rotation.y = (Math.floor(Math.random() * 4) * Math.PI) / 2;
     return group;
 }
 
-function buildFarmDetailed(width, depth) {
+function buildFarmCozy(width, depth) {
     const group = new THREE.Group();
     const base = new THREE.Mesh(new THREE.BoxGeometry(width, 0.18, depth), MAT.soil);
     base.position.y = 0.09;
     base.receiveShadow = true;
     group.add(base);
 
-    // Вспаханные грядки пшеницы
     for (let i = -1; i <= 1; i++) {
         const row = new THREE.Mesh(new THREE.BoxGeometry(width * 0.48, 0.16, depth * 0.22), MAT.wheat);
         row.position.set(width * 0.18, 0.24, i * (depth * 0.28));
         group.add(row);
     }
 
-    // Ветряная мельница с балконом и решётчатыми лопастями
     const millX = -width * 0.25;
     const millZ = -depth * 0.22;
     const millBase = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.05, 1.2, 8), MAT.stoneDark);
@@ -331,14 +450,12 @@ function buildFarmDetailed(width, depth) {
     animatedParts.push({ obj: bladesPivot, axis: 'z', speed: 1.5 });
     return group;
 }
-
-function buildSawmillDetailed(width, depth) {
+function buildSawmillCozy(width, depth) {
     const group = new THREE.Group();
     const deck = new THREE.Mesh(new THREE.BoxGeometry(width, 0.18, depth), MAT.plank);
     deck.position.y = 0.09;
     deck.receiveShadow = true;
 
-    // Открытый навес на 4 деревянных столбах
     const shedW = width * 0.56;
     const shedD = depth * 0.76;
     const postGeo = new THREE.BoxGeometry(0.18, 1.6, 0.18);
@@ -354,7 +471,6 @@ function buildSawmillDetailed(width, depth) {
     roof.rotation.z = -0.12;
     roof.castShadow = true;
 
-    // Верстак и заметная зубчатая циркулярная пила
     const bench = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.65, shedD * 0.8), MAT.timber);
     bench.position.set(width * 0.12, 0.45, 0);
 
@@ -366,7 +482,6 @@ function buildSawmillDetailed(width, depth) {
     axle.rotation.z = Math.PI / 2;
     sawPivot.add(disc, axle);
 
-    // 8 выступающих зубьев по окружности пилы, чтобы вращение было чётко видно
     for (let t = 0; t < 8; t++) {
         const angle = (t * Math.PI) / 4;
         const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.18, 0.18), MAT.stoneDark);
@@ -376,7 +491,6 @@ function buildSawmillDetailed(width, depth) {
     }
     animatedParts.push({ obj: sawPivot, axis: 'x', speed: 7.5 });
 
-    // Пирамида из 3 брёвен рядом
     const logGeo = new THREE.CylinderGeometry(0.2, 0.2, 1.5, 8);
     [[0.34, 0.32, -0.35], [0.34, 0.32, 0.1], [0.34, 0.66, -0.12]].forEach(([lx, ly, lz]) => {
         const log = new THREE.Mesh(logGeo, MAT.trunk);
@@ -389,55 +503,68 @@ function buildSawmillDetailed(width, depth) {
     group.add(deck, roof, bench, sawPivot);
     return group;
 }
-function buildQuarryDetailed(width, depth) {
+
+function buildTowerCozy() {
     const group = new THREE.Group();
-    const pit = new THREE.Mesh(new THREE.BoxGeometry(width, 0.18, depth), MAT.stoneDark);
-    pit.position.y = 0.09;
-    pit.receiveShadow = true;
+    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.5, 8), MAT.stoneDark);
+    plinth.position.y = 0.25;
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.9, 2.8, 8), MAT.towerBase);
+    base.position.y = 1.85;
+    base.castShadow = true;
+    const gallery = new THREE.Mesh(new THREE.CylinderGeometry(0.96, 0.85, 0.4, 8), MAT.timber);
+    gallery.position.y = 3.45;
+    const top = new THREE.Mesh(new THREE.ConeGeometry(0.92, 1.15, 8), MAT.towerTop);
+    top.position.y = 4.65;
+    top.castShadow = true;
 
-    // Скальный уступ с добываемым камнем
-    const cliff = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 0), MAT.rock);
-    cliff.position.set(-width * 0.2, 0.65, -depth * 0.18);
-    cliff.scale.set(1.2, 0.9, 1.0);
-    cliff.castShadow = true;
+    const guard = new THREE.Group();
+    guard.position.set(0, 3.65, 0.65);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.42, 6), MAT.guardArmor);
+    body.position.y = 0.21;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), MAT.guardHelm);
+    head.position.y = 0.5;
+    const spear = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.85, 4), MAT.timber);
+    spear.position.set(0.16, 0.42, 0);
+    guard.add(body, head, spear);
+    guard.visible = false;
 
-    // Деревянный кран с поднимающейся бадьёй
-    const mast = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.7, 0.24), MAT.timber);
-    mast.position.set(width * 0.22, 1.45, 0.1);
-    mast.castShadow = true;
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.2, 0.2), MAT.timber);
-    arm.position.set(width * 0.05, 2.7, 0.1);
-    arm.rotation.z = 0.2;
-
-    const bucket = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.4, 0.45), MAT.gold);
-    bucket.position.set(-width * 0.12, 1.7, 0.1);
-    animatedParts.push({ obj: bucket, baseY: 1.7, bob: 0.35, speed: 2.2 });
-
-    group.add(pit, cliff, mast, arm, bucket);
+    group.add(plinth, base, gallery, top, guard);
+    group.userData.guardMesh = guard;
     return group;
 }
 
-export function createBuildingMesh(type, w, h) {
+export function createBuildingMesh(type, w, h, gx = 0, gz = 0) {
     const width = w * CELL_SIZE - 0.15;
     const depth = h * CELL_SIZE - 0.15;
     const group = new THREE.Group();
 
-    if (type === 'road') {
-        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w * CELL_SIZE, 0.1, h * CELL_SIZE), MAT.road);
-        mesh.position.y = 0.05;
-        return mesh;
-    }
+    if (type === 'road') return createRoadMesh(gx, gz);
+    if (type === 'house') return buildHouseCozy(width, depth);
+    if (type === 'farm') return buildFarmCozy(width, depth);
+    if (type === 'sawmill') return buildSawmillCozy(width, depth);
+    if (type === 'tower') return buildTowerCozy();
 
-    if (type === 'house') return buildHouseDetailed(width, depth);
-    if (type === 'farm') return buildFarmDetailed(width, depth);
-    if (type === 'sawmill') return buildSawmillDetailed(width, depth);
-    if (type === 'quarry') return buildQuarryDetailed(width, depth);
-
-    if (type === 'market') {
+    if (type === 'quarry') {
+        const pit = new THREE.Mesh(new THREE.BoxGeometry(width, 0.18, depth), MAT.stoneDark);
+        pit.position.y = 0.09;
+        pit.receiveShadow = true;
+        const cliff = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 0), MAT.rock);
+        cliff.position.set(-width * 0.2, 0.65, -depth * 0.18);
+        cliff.scale.set(1.2, 0.9, 1.0);
+        cliff.castShadow = true;
+        const mast = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.7, 0.24), MAT.timber);
+        mast.position.set(width * 0.22, 1.45, 0.1);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.2, 0.2), MAT.timber);
+        arm.position.set(width * 0.05, 2.7, 0.1);
+        arm.rotation.z = 0.2;
+        const bucket = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.4, 0.45), MAT.gold);
+        bucket.position.set(-width * 0.12, 1.7, 0.1);
+        animatedParts.push({ obj: bucket, baseY: 1.7, bob: 0.35, speed: 2.2 });
+        group.add(pit, cliff, mast, arm, bucket);
+    } else if (type === 'market') {
         const floor = new THREE.Mesh(new THREE.BoxGeometry(width, 0.25, depth), MAT.marketFloor);
         floor.position.y = 0.125;
         floor.receiveShadow = true;
-
         const stalls = [
             [-width * 0.24, -depth * 0.24, MAT.marketRoof1],
             [width * 0.24, -depth * 0.24, MAT.marketRoof2],
@@ -453,10 +580,11 @@ export function createBuildingMesh(type, w, h) {
             canopy.castShadow = true;
             group.add(counter, canopy);
         });
-
-        const fountain = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.8, 0.65, 12), MAT.hallT);
-        fountain.position.y = 0.55;
-        group.add(floor, fountain);
+        const fountain = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.9, 0.55, 12), MAT.stoneLight);
+        fountain.position.y = 0.5;
+        const water = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.6, 12), MAT.water);
+        water.position.y = 0.52;
+        group.add(floor, fountain, water);
     } else if (type === 'wall') {
         const base = new THREE.Mesh(new THREE.BoxGeometry(w * CELL_SIZE - 0.02, 0.35, h * CELL_SIZE - 0.02), MAT.stoneDark);
         base.position.y = 0.175;
@@ -464,8 +592,6 @@ export function createBuildingMesh(type, w, h) {
         wall.position.y = 1.05;
         wall.castShadow = true;
         wall.receiveShadow = true;
-
-        // 4 отдельных зубца мерлона сверху
         const merlonGeo = new THREE.BoxGeometry(0.45, 0.35, 0.45);
         [[-0.55, -0.55], [0.55, -0.55], [-0.55, 0.55], [0.55, 0.55]].forEach(([mx, mz]) => {
             const m = new THREE.Mesh(merlonGeo, MAT.wallTrim);
@@ -473,18 +599,6 @@ export function createBuildingMesh(type, w, h) {
             group.add(m);
         });
         group.add(base, wall);
-    } else if (type === 'tower') {
-        const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.5, 8), MAT.stoneDark);
-        plinth.position.y = 0.25;
-        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.9, 2.8, 8), MAT.towerBase);
-        base.position.y = 1.85;
-        base.castShadow = true;
-        const gallery = new THREE.Mesh(new THREE.CylinderGeometry(0.96, 0.85, 0.45, 8), MAT.timber);
-        gallery.position.y = 3.45;
-        const top = new THREE.Mesh(new THREE.ConeGeometry(0.98, 1.25, 8), MAT.towerTop);
-        top.position.y = 4.25;
-        top.castShadow = true;
-        group.add(plinth, base, gallery, top);
     } else if (type === 'barracks') {
         const base = new THREE.Mesh(new THREE.BoxGeometry(width * 0.9, 1.75, depth * 0.85), MAT.barracksB);
         base.position.y = 0.88;
@@ -503,9 +617,8 @@ export function createBuildingMesh(type, w, h) {
         const base = new THREE.Mesh(new THREE.BoxGeometry(width * 0.9, 3.1, depth * 0.9), MAT.hallB);
         base.position.y = 1.95;
         base.castShadow = true;
-        const roof = new THREE.Mesh(new THREE.ConeGeometry(width * 0.72, 1.4, 4), MAT.farmBarn);
-        roof.position.y = 4.15;
-        roof.rotation.y = Math.PI / 4;
+        const roof = createPitchedRoof(width * 0.96, depth * 0.96, 1.5, MAT.farmBarn);
+        roof.position.y = 3.5;
         const win = new THREE.Mesh(new THREE.BoxGeometry(width * 0.94, 0.75, depth * 0.52), MAT.windowOn);
         win.position.y = 2.0;
         win.userData.isWindow = true;
