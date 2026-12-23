@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CELL_SIZE, BUILDING_CONFIG } from './config.js';
+import { CELL_SIZE, BUILDING_CONFIG, INITIAL_PEACE_SECONDS } from './config.js';
 import { state, gridToWorld, totalWorldSize, getBuildingMaxHp } from './state.js';
 import { scene, camera } from './scene.js';
 import { createHealthBar, updateHealthBar, createLairMesh } from './meshes.js';
@@ -8,6 +8,8 @@ import { updateResourceUI, openUpgradePanel, closeUpgradePanel } from './ui.js';
 const enemies = [];
 const projectiles = [];
 export const lairs = [];
+
+let initialPeaceTimer = INITIAL_PEACE_SECONDS;
 
 const ENEMY_TYPES = {
     raider:  { color: 0x6a1b9a, scale: 1.0,  hp: 65,  speed: 3.1, dmg: 16, gold: 12 },
@@ -24,20 +26,26 @@ export function updateGoalBanner() {
     const el = document.getElementById('goal-status');
     if (!el) return;
     const stage = state.monument ? state.monument.stage : 0;
+
     if (stage >= 5 && lairs.length === 0) {
         el.innerText = '🏆 ПОБЕДА! Земли освобождены, Монумент возведён!';
         el.style.background = '#fff9c4';
+    } else if (initialPeaceTimer > 0) {
+        const mins = Math.floor(initialPeaceTimer / 60);
+        const secs = Math.ceil(initialPeaceTimer % 60).toString().padStart(2, '0');
+        el.innerText = `🕊️ Мир: ${mins}:${secs} | 🏛️ ${stage}/5 | 💀 ${lairs.length}`;
     } else {
         el.innerText = `🏛️ Монумент: ${stage}/5 | 💀 Логова: ${lairs.length}`;
     }
 }
 
 export function generateEnemyLairs() {
+    // Координаты для сетки 48x48 (стартовая зона 24x24 — индексы 12..35)
     const spots = [
-        { gx: 10, gz: 10, hp: 600,  interval: 22 },
-        { gx: 28, gz: 28, hp: 800,  interval: 20 },
-        { gx: 3,  gz: 35, hp: 1400, interval: 18 },
-        { gx: 35, gz: 3,  hp: 1800, interval: 16 }
+        { gx: 12, gz: 12, hp: 600,  interval: 24 },
+        { gx: 34, gz: 34, hp: 800,  interval: 22 },
+        { gx: 4,  gz: 42, hp: 1400, interval: 20 },
+        { gx: 42, gz: 4,  hp: 1800, interval: 18 }
     ];
 
     spots.forEach((spot, idx) => {
@@ -58,7 +66,7 @@ export function generateEnemyLairs() {
             h: 2,
             hp: spot.hp,
             maxHp: spot.hp,
-            spawnTimer: 12 + idx * 4,
+            spawnTimer: 10 + idx * 5,
             spawnInterval: spot.interval,
             mesh,
             hpBar
@@ -183,6 +191,7 @@ function spawnEnemyFromLair(lair) {
         fleeTarget: { x: lPos.x, z: lPos.z }
     });
 }
+
 export function updateCombat(dt) {
     const playerBuildings = state.buildingsList.filter(b => b.type !== 'road' && !b.isMonument);
 
@@ -190,10 +199,15 @@ export function updateCombat(dt) {
         if (b.hpBar) b.hpBar.quaternion.copy(camera.quaternion);
     });
 
-    // 1. Спавн разбойников из активных логов
+    if (initialPeaceTimer > 0) {
+        initialPeaceTimer = Math.max(0, initialPeaceTimer - dt);
+        updateGoalBanner();
+    }
+
+    // 1. Спавн разбойников только после окончания 3-минутной мирной паузы
     lairs.forEach(lair => {
         updateHealthBar(lair.hpBar, lair.hp / lair.maxHp, camera);
-        if (playerBuildings.length === 0) return;
+        if (initialPeaceTimer > 0 || playerBuildings.length === 0) return;
 
         lair.spawnTimer -= dt;
         if (lair.spawnTimer <= 0) {
@@ -202,7 +216,7 @@ export function updateCombat(dt) {
         }
     });
 
-    // 2. Стрельба башен (по врагам или по ближайшему логову в радиусе)
+    // 2. Стрельба башен (даже во время мирной паузы башни могут атаковать логова)
     state.buildingsList.forEach(b => {
         if (b.type !== 'tower' || b.isBroken) return;
         const cfg = BUILDING_CONFIG.tower;
@@ -360,7 +374,3 @@ export function updateCombat(dt) {
                         en.mesh.material = THIEF_FLEE_MAT;
                     }
                 }
-            }
-        }
-    }
-}
