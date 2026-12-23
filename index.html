@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Bastion Builder 3D — Квоты армии, Казарма и Стены</title>
+    <title>Bastion Builder 3D — Оборона и развитие</title>
     <link rel="stylesheet" href="style.css">
     <script type="importmap">
         {
@@ -20,15 +20,14 @@
             <div class="stat">🪙 <span id="res-gold">250</span></div>
             <div class="stat">🪵 <span id="res-wood">200</span></div>
             <div class="stat">🪨 <span id="res-stone">100</span></div>
-            <div class="stat" title="Свободные рабочие / Всего жителей (Макс. мест)">
-                👥 Люди: <span id="res-free-pop">0</span> своб. | <span id="res-pop">0</span>/<span id="res-max-pop">0</span>
-            </div>
-            <div class="stat" title="Свободные воины / Всего воинов (Квоты от Казарм)">
-                ⚔️ Армия: <span id="res-free-soldiers">0</span> своб. | <span id="res-soldiers">0</span>/<span id="res-max-soldiers">0</span>
-            </div>
+            <div class="stat">👥 Люди: <span id="res-free-pop">0</span> своб. | <span id="res-pop">0</span>/<span id="res-max-pop">0</span></div>
+            <div class="stat">⚔️ Армия: <span id="res-free-soldiers">0</span> своб. | <span id="res-soldiers">0</span>/<span id="res-max-soldiers">0</span></div>
             <div class="stat">🗺️ <span id="zone-size">20x20</span></div>
         </div>
-        <button type="button" id="btn-expand">Расширить (100🪙 + 50🪵)</button>
+        <div class="action-group">
+            <div id="wave-status" class="stat">🕊️ Постройте здание для старта</div>
+            <button type="button" id="btn-expand">Расширить (100🪙 + 50🪵)</button>
+        </div>
     </div>
 
     <div id="upgrade-panel" class="hidden">
@@ -66,8 +65,8 @@
         <button type="button" class="build-btn delete-mode" data-type="delete" data-w="1" data-h="1">Снести</button>
     </div>
 
-    <div id="hint">Казарма даёт квоты армии — кликните по Казарме, чтобы нанять воинов для Оборонительных башен</div>
+    <div id="hint">ЛКМ — выбрать / строить / двигать | ПКМ (зажать) — вращать | ПКМ (клик) — отмена | Колесо — зум</div>
 
-    <script type="module" src="game.js?v=9"></script>
+    <script type="module" src="game.js?v=11"></script>
 </body>
 </html>
