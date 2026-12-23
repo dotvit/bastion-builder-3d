@@ -156,13 +156,13 @@ export function tickEconomy() {
             return;
         }
 
-        // 1. Поле -> везёт снопы пшеницы на Мельницу
+        // 1. Поле -> грузит всю накопленную пшеницу на упряжку до Мельницы
         if (b.type === 'field') {
             const agroMult = getBarnBonusMultiplier(b);
             b.pendingCargo = (b.pendingCargo || 0) + inc.wheat * mult * eff * agroMult;
             changed = true;
 
-            if (b.pendingCargo >= 6 && mills.length > 0) {
+            if (b.pendingCargo >= 2 && mills.length > 0) {
                 const sendAmount = Math.floor(b.pendingCargo);
                 if (spawnResourceCart(b, 'wheat', sendAmount, mills)) {
                     b.pendingCargo -= sendAmount;
@@ -171,7 +171,7 @@ export function tickEconomy() {
             return;
         }
 
-        // 2. Мельница -> перемалывает привезённую пшеницу в муку и везёт в Амбар (или в Пекарню)
+        // 2. Мельница -> мелет пшеницу в муку и грузит всю накопленную муку в Амбар (или Пекарню)
         if (b.type === 'mill') {
             const agroMult = getBarnBonusMultiplier(b);
             const rate = inc.flour * mult * eff * agroMult;
@@ -184,7 +184,7 @@ export function tickEconomy() {
             }
 
             const flourTargets = barns.length > 0 ? barns : bakeries;
-            if ((b.pendingCargo || 0) >= 6 && flourTargets.length > 0) {
+            if ((b.pendingCargo || 0) >= 2 && flourTargets.length > 0) {
                 const sendAmount = Math.floor(b.pendingCargo);
                 if (spawnResourceCart(b, 'flour', sendAmount, flourTargets)) {
                     b.pendingCargo -= sendAmount;
@@ -193,11 +193,11 @@ export function tickEconomy() {
             return;
         }
 
-        // 3. Амбар -> развозит мешки муки по Пекарням
+        // 3. Амбар -> отправляет всю накопленную муку в Пекарню с наименьшим запасом
         if (b.type === 'barn') {
-            if ((b.localFlour || 0) >= 6 && bakeries.length > 0) {
+            if ((b.localFlour || 0) >= 2 && bakeries.length > 0) {
                 const sortedBakeries = [...bakeries].sort((a, c) => (a.localFlour || 0) - (c.localFlour || 0));
-                const sendAmount = Math.min(12, Math.floor(b.localFlour));
+                const sendAmount = Math.floor(b.localFlour);
                 if (spawnResourceCart(b, 'flour', sendAmount, [sortedBakeries[0]])) {
                     b.localFlour -= sendAmount;
                     changed = true;
@@ -206,7 +206,7 @@ export function tickEconomy() {
             return;
         }
 
-        // 4. Пекарня -> выпекает хлеб из доставленной муки и везёт на Склад
+        // 4. Пекарня -> выпекает хлеб из муки и отправляет весь накопленный хлеб на Склад
         if (b.type === 'bakery') {
             const agroMult = getBarnBonusMultiplier(b);
             const flourNeeded = 2.0 * mult * eff;
@@ -217,8 +217,7 @@ export function tickEconomy() {
                 changed = true;
             }
 
-            const batchSize = Math.max(10, Math.ceil(inc.gold * mult * 2));
-            if ((b.pendingCargo || 0) >= batchSize && storages.length > 0) {
+            if ((b.pendingCargo || 0) >= 4 && storages.length > 0) {
                 const sendAmount = Math.floor(b.pendingCargo);
                 if (spawnResourceCart(b, 'bread', sendAmount, storages)) {
                     b.pendingCargo -= sendAmount;
@@ -227,7 +226,7 @@ export function tickEconomy() {
             return;
         }
 
-        // 5. Лесопилка, Каменоломня, Рынок -> везут конечные ресурсы на Склад
+        // 5. Лесопилка, Каменоломня, Рынок -> отправляют весь накопленный ресурс на Склад
         let resType = null;
         let produced = 0;
         if (inc.gold) { resType = 'gold'; produced = inc.gold * mult * eff; }
@@ -236,8 +235,7 @@ export function tickEconomy() {
 
         if (resType && produced > 0 && storages.length > 0) {
             b.pendingCargo = (b.pendingCargo || 0) + produced;
-            const batchSize = Math.max(5, Math.ceil(produced * 2));
-            if (b.pendingCargo >= batchSize) {
+            if (b.pendingCargo >= 2) {
                 const sendAmount = Math.floor(b.pendingCargo);
                 if (spawnResourceCart(b, resType, sendAmount, storages)) {
                     b.pendingCargo -= sendAmount;
