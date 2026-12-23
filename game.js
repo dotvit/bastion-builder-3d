@@ -28,7 +28,7 @@ document.body.appendChild(renderer.domElement);
 // Камера (вращение и зум)
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-controls.maxPolarAngle = Math.PI / 2.2; // Не даём камере уйти под землю
+controls.maxPolarAngle = Math.PI / 2.2;
 controls.minDistance = 10;
 controls.maxDistance = 80;
 
@@ -45,7 +45,6 @@ scene.add(dirLight);
 // --- СОЗДАНИЕ ЗЕМЛИ И СЕТКИ ---
 const totalWorldSize = MAX_GRID * CELL_SIZE;
 
-// Общая зелёная поляна
 const groundGeo = new THREE.PlaneGeometry(totalWorldSize, totalWorldSize);
 const groundMat = new THREE.MeshLambertMaterial({ color: 0x7cb342 });
 const ground = new THREE.Mesh(groundGeo, groundMat);
@@ -53,7 +52,6 @@ ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
 
-// Линии сетки
 const gridHelper = new THREE.GridHelper(totalWorldSize, MAX_GRID, 0x558b2f, 0x689f38);
 gridHelper.position.y = 0.01;
 scene.add(gridHelper);
@@ -68,7 +66,7 @@ function updateUnlockedBorder() {
     borderLine = new THREE.LineSegments(geo, mat);
     borderLine.position.y = 0.1;
     scene.add(borderLine);
-    
+
     document.getElementById('zone-size').innerText = `${unlockedRadius * 2}x${unlockedRadius * 2}`;
 }
 updateUnlockedBorder();
@@ -87,20 +85,17 @@ function updatePreviewGeometry() {
     previewMesh.geometry = new THREE.BoxGeometry(width - 0.1, height, depth - 0.1);
 }
 updatePreviewGeometry();
-
 // --- ЛОГИКА КООРДИНАТ И ПРОВЕРОК ---
 const raycaster = new THREE.Raycaster();
 const mouse = new THREE.Vector2();
 let hoverGridPos = null;
 
-// Перевод мировых координат в индексы массива [0..39]
 function worldToGrid(x, z) {
     const gx = Math.floor((x + totalWorldSize / 2) / CELL_SIZE);
     const gz = Math.floor((z + totalWorldSize / 2) / CELL_SIZE);
     return { gx, gz };
 }
 
-// Перевод индексов массива обратно в центр объекта в 3D-мире
 function gridToWorld(gx, gz, w, h) {
     const startX = -totalWorldSize / 2 + gx * CELL_SIZE;
     const startZ = -totalWorldSize / 2 + gz * CELL_SIZE;
@@ -110,16 +105,13 @@ function gridToWorld(gx, gz, w, h) {
     };
 }
 
-// Проверка, можно ли строить в выбранных клетках
 function canBuild(gx, gz, w, h) {
     const minIdx = (MAX_GRID / 2) - unlockedRadius;
     const maxIdx = (MAX_GRID / 2) + unlockedRadius;
 
     for (let x = gx; x < gx + w; x++) {
         for (let z = gz; z < gz + h; z++) {
-            // Проверка выхода за пределы открытой территории
             if (x < minIdx || x >= maxIdx || z < minIdx || z >= maxIdx) return false;
-            // Проверка, не занята ли клетка
             if (gridData[x][z] !== null) return false;
         }
     }
@@ -144,7 +136,7 @@ function createBuildingMesh(type, w, h) {
         const walls = new THREE.Mesh(wallGeo, wallMat);
         walls.position.y = 1;
         walls.castShadow = true;
-        
+
         const roofGeo = new THREE.ConeGeometry(width * 0.75, 1.5, 4);
         const roofMat = new THREE.MeshLambertMaterial({ color: 0xe53935 });
         const roof = new THREE.Mesh(roofGeo, roofMat);
@@ -206,7 +198,6 @@ window.addEventListener('mousemove', (e) => {
 });
 
 window.addEventListener('mousedown', (e) => {
-    // Игнорируем клики по интерфейсу или правой кнопке мыши
     if (e.button !== 0 || e.target.tagName === 'BUTTON' || !hoverGridPos) return;
 
     const { gx, gz } = hoverGridPos;
@@ -217,7 +208,6 @@ window.addEventListener('mousedown', (e) => {
             const target = gridData[gx][gz];
             if (target) {
                 scene.remove(target.mesh);
-                // Очищаем все клетки, которые занимало это здание
                 for (let x = target.gx; x < target.gx + target.w; x++) {
                     for (let z = target.gz; z < target.gz + target.h; z++) {
                         gridData[x][z] = null;
@@ -238,7 +228,6 @@ window.addEventListener('mousedown', (e) => {
 
         const buildingObj = { type: currentTool.type, gx, gz, w: currentTool.w, h: currentTool.h, mesh };
 
-        // Записываем ссылку на здание во все занятые им клетки
         for (let x = gx; x < gx + currentTool.w; x++) {
             for (let z = gz; z < gz + currentTool.h; z++) {
                 gridData[x][z] = buildingObj;
@@ -263,7 +252,7 @@ document.querySelectorAll('.build-btn').forEach(btn => {
 
 document.getElementById('btn-expand').addEventListener('click', (e) => {
     if (unlockedRadius < MAX_GRID / 2) {
-        unlockedRadius += 5; // Расширяем на 5 клеток в каждую сторону (+10 к ширине и высоте)
+        unlockedRadius += 5;
         updateUnlockedBorder();
         if (unlockedRadius >= MAX_GRID / 2) {
             e.target.disabled = true;
@@ -274,14 +263,15 @@ document.getElementById('btn-expand').addEventListener('click', (e) => {
 
 // Адаптация под размер окна
 window.addEventListener('resize', () => {
-camera.aspect = window.innerWidth / window.innerHeight;
-camera.updateProjectionMatrix();
-renderer.setSize(window.innerWidth, window.innerHeight);
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
 });
+
 // --- ГЛАВНЫЙ ЦИКЛ РЕНДЕРА ---
 function animate() {
-requestAnimationFrame(animate);
-controls.update();
-renderer.render(scene, camera);
+    requestAnimationFrame(animate);
+    controls.update();
+    renderer.render(scene, camera);
 }
 animate();
