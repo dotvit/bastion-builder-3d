@@ -28,7 +28,7 @@ body {
     border-radius: 12px;
     font-weight: bold;
     color: #333;
-    box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
 }
 
 #btn-expand {
@@ -65,7 +65,7 @@ body {
     background: rgba(255, 255, 255, 0.9);
     padding: 10px;
     border-radius: 16px;
-    box-shadow: 0 6px 20px rgba(0,0,0,0.15);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
 }
 
 .build-btn {
