@@ -1,4 +1,4 @@
-name: Проверка JavaScript кода
+name: Проверка кода (JS и HTML)
 
 on:
   push:
@@ -18,8 +18,11 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Установка ESLint
-        run: npm install eslint@8.57.0
+      - name: Установка линтеров (ESLint и HTML-Validate)
+        run: npm install eslint@8.57.0 html-validate
 
       - name: Проверка файла game.js
         run: npx eslint game.js
+
+      - name: Проверка файла index.html
+        run: npx html-validate index.html
