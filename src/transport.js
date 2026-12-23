@@ -13,17 +13,16 @@ const HORSE_COATS = [
     new THREE.MeshLambertMaterial({ color: 0xa1887f })
 ];
 const MANE_MAT   = new THREE.MeshLambertMaterial({ color: 0x212121 });
-const CART_WOOD  = new THREE.MeshLambertMaterial({ color: 0x8d6e63 });
-const CART_DARK  = new THREE.MeshLambertMaterial({ color: 0x4e342e });
-const WHEEL_MAT  = new THREE.MeshLambertMaterial({ color: 0x3e2723 });
-const GOLD_MAT   = new THREE.MeshLambertMaterial({ color: 0xffca28 });
-const LOG_MAT    = new THREE.MeshLambertMaterial({ color: 0x5d4037 });
-const STONE_MAT  = new THREE.MeshLambertMaterial({ color: 0xb0bec5 });
+const CART_WOOD  = new THREE.MeshLambertMaterial({ color: 0x8d6e63 }),
+      CART_DARK  = new THREE.MeshLambertMaterial({ color: 0x4e342e }),
+      WHEEL_MAT  = new THREE.MeshLambertMaterial({ color: 0x3e2723 }),
+      GOLD_MAT   = new THREE.MeshLambertMaterial({ color: 0xffca28 }),
+      LOG_MAT    = new THREE.MeshLambertMaterial({ color: 0x5d4037 }),
+      STONE_MAT  = new THREE.MeshLambertMaterial({ color: 0xb0bec5 });
 
 function createHorseCartMesh(resType) {
     const group = new THREE.Group();
 
-    // --- 1. ТЕЛЕГА (сзади, z = -0.35) ---
     const bed = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.12, 0.72), CART_WOOD);
     bed.position.set(0, 0.24, -0.36);
     bed.castShadow = true;
@@ -37,7 +36,6 @@ function createHorseCartMesh(resType) {
     const backBoard = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.18, 0.06), CART_DARK);
     backBoard.position.set(0, 0.36, -0.7);
 
-    // Колёса телеги (вращаются при езде)
     const wheelGeo = new THREE.CylinderGeometry(0.19, 0.19, 0.06, 12);
     wheelGeo.rotateZ(Math.PI / 2);
     const leftWheel = new THREE.Mesh(wheelGeo, WHEEL_MAT);
@@ -45,7 +43,6 @@ function createHorseCartMesh(resType) {
     const rightWheel = new THREE.Mesh(wheelGeo, WHEEL_MAT);
     rightWheel.position.set(0.31, 0.19, -0.36);
 
-    // Оглобли от телеги к лошади
     const shaftGeo = new THREE.BoxGeometry(0.04, 0.04, 0.65);
     const leftShaft = new THREE.Mesh(shaftGeo, CART_DARK);
     leftShaft.position.set(-0.18, 0.3, 0.22);
@@ -54,7 +51,6 @@ function createHorseCartMesh(resType) {
 
     group.add(bed, leftSide, rightSide, backBoard, leftWheel, rightWheel, leftShaft, rightShaft);
 
-    // --- 2. ГРУЗ В КУЗОВЕ В ЗАВИСИМОСТИ ОТ РЕСУРСА ---
     if (resType === 'wood') {
         const logGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.64, 7);
         logGeo.rotateX(Math.PI / 2);
@@ -72,6 +68,14 @@ function createHorseCartMesh(resType) {
             blk.castShadow = true;
             group.add(blk);
         });
+    } else if (resType === 'bread') {
+        const basket = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.5), CART_WOOD);
+        basket.position.set(0, 0.34, -0.36);
+        const loaf1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.11, 0), GOLD_MAT);
+        loaf1.position.set(-0.08, 0.44, -0.28);
+        const loaf2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.11, 0), GOLD_MAT);
+        loaf2.position.set(0.09, 0.44, -0.42);
+        group.add(basket, loaf1, loaf2);
     } else {
         const chest = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.24, 0.44), GOLD_MAT);
         chest.position.set(0, 0.4, -0.36);
@@ -79,7 +83,6 @@ function createHorseCartMesh(resType) {
         group.add(chest);
     }
 
-    // --- 3. ЛОШАДЬ (спереди, z = +0.42) ---
     const coatMat = HORSE_COATS[Math.floor(Math.random() * HORSE_COATS.length)];
     const horseBody = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.58), coatMat);
     horseBody.position.set(0, 0.44, 0.42);
@@ -101,7 +104,6 @@ function createHorseCartMesh(resType) {
     tail.position.set(0, 0.38, 0.11);
     tail.rotation.x = -0.3;
 
-    // 4 ноги лошади для анимации шага
     const legGeo = new THREE.BoxGeometry(0.065, 0.32, 0.065);
     const fl = new THREE.Mesh(legGeo, coatMat);
     fl.position.set(-0.09, 0.16, 0.62);
@@ -113,15 +115,9 @@ function createHorseCartMesh(resType) {
     br.position.set(0.09, 0.16, 0.22);
 
     group.add(horseBody, neck, head, mane, tail, fl, fr, bl, br);
-    group.userData = {
-        leftWheel,
-        rightWheel,
-        legs: [fl, br, fr, bl]
-    };
-
+    group.userData = { leftWheel, rightWheel, legs: [fl, br, fr, bl] };
     return group;
 }
-
 function getAdjacentRoads(building) {
     const roads = [];
     for (let x = building.gx - 1; x <= building.gx + building.w; x++) {
@@ -229,7 +225,8 @@ export function updateTransport(dt) {
         const cart = carts[i];
 
         if (cart.stepIdx >= cart.path.length) {
-            state.resources[cart.resType] += cart.amount;
+            const targetRes = cart.resType === 'bread' ? 'gold' : cart.resType;
+            state.resources[targetRes] += cart.amount;
             updateResourceUI();
             scene.remove(cart.mesh);
             carts.splice(i, 1);
@@ -249,7 +246,6 @@ export function updateTransport(dt) {
             cart.mesh.position.z += (dz / dist) * move;
             cart.mesh.rotation.y = Math.atan2(dx, dz);
 
-            // Анимация вращения колёс и шага ног лошади
             const { leftWheel, rightWheel, legs } = cart.mesh.userData;
             leftWheel.rotation.x += move * 4.5;
             rightWheel.rotation.x += move * 4.5;
