@@ -8,6 +8,7 @@ export const state = {
         stone: 120,
         wheat: 0,
         flour: 0,
+        bread: 0,
         maxGrainStorage: 40,
         civilians: 0,
         maxHousing: 0,
