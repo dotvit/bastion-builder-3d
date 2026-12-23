@@ -47,13 +47,34 @@ const MAT = {
     monumentSt:  new THREE.MeshLambertMaterial({ color: 0xeceff1 }),
     monumentGd:  new THREE.MeshLambertMaterial({ color: 0xffd54f }),
     windowOn:    new THREE.MeshBasicMaterial({ color: 0xffeb3b }),
+    windowOff:   new THREE.MeshLambertMaterial({ color: 0x37474f }),
     smoke:       new THREE.MeshBasicMaterial({ color: 0xf5f5f5, transparent: true, opacity: 0.55 })
 };
 
+let cityIsNight = false;
 const animatedParts = [];
 const smokeEmitters = [];
 const smokePuffs = [];
 const smokeGeo = new THREE.DodecahedronGeometry(0.18, 0);
+
+function getWindowMat() {
+    return cityIsNight ? MAT.windowOn : MAT.windowOff;
+}
+
+export function setCityLightsLit(isNight) {
+    if (cityIsNight === isNight) return;
+    cityIsNight = isNight;
+    const targetMat = getWindowMat();
+
+    state.buildingsList.forEach(b => {
+        if (b.isBroken || !b.mesh) return;
+        b.mesh.traverse(child => {
+            if (child.userData && child.userData.isWindow) {
+                child.material = targetMat;
+            }
+        });
+    });
+}
 
 export function updateProceduralAnimations(dt) {
     for (let i = animatedParts.length - 1; i >= 0; i--) {
@@ -234,8 +255,9 @@ export function createRoadMesh(gx, gz) {
     if (neighbors >= 3) {
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 1.4, 6), MAT.timber);
         pole.position.set(s * 0.38, 0.7, s * 0.38);
-        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.25, 0.22), MAT.windowOn);
+        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.25, 0.22), getWindowMat());
         lamp.position.set(s * 0.38, 1.45, s * 0.38);
+        lamp.userData.isWindow = true;
         group.add(pole, lamp);
     }
 
@@ -464,11 +486,11 @@ function buildHouseCozy(width, depth, gx, gz, cellW, cellH) {
 
     const frame = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.6, 0.1), MAT.timber);
     frame.position.set(w * 0.22, 1.15, d / 2 + 0.03);
-    const winFront = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.46, 0.13), MAT.windowOn);
+    const winFront = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.46, 0.13), getWindowMat());
     winFront.position.set(w * 0.22, 1.15, d / 2 + 0.03);
     winFront.userData.isWindow = true;
 
-    const winSide = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.46, 0.46), MAT.windowOn);
+    const winSide = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.46, 0.46), getWindowMat());
     winSide.position.set(0, 1.15, 0);
     winSide.userData.isWindow = true;
 
@@ -703,7 +725,7 @@ export function createBuildingMesh(type, w, h, gx = 0, gz = 0) {
         base.castShadow = true;
         const roof = createPitchedRoof(width * 0.96, depth * 0.96, 1.5, MAT.farmBarn);
         roof.position.y = 3.5;
-        const win = new THREE.Mesh(new THREE.BoxGeometry(width * 0.94, 0.75, depth * 0.52), MAT.windowOn);
+        const win = new THREE.Mesh(new THREE.BoxGeometry(width * 0.94, 0.75, depth * 0.52), getWindowMat());
         win.position.y = 2.0;
         win.userData.isWindow = true;
         const tower = new THREE.Mesh(new THREE.BoxGeometry(width * 0.34, 2.8, depth * 0.34), MAT.hallT);
