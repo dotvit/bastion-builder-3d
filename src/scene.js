@@ -41,7 +41,93 @@ dirLight.shadow.mapSize.set(1024, 1024);
 dirLight.shadow.bias = -0.0005;
 scene.add(dirLight);
 
-// Процедурная текстура травы и почвы (цвет + рельеф)
+// Цикл дня и ночи (180 секунд = полные игровые сутки, старт утром в 0.25)
+let dayTime = 0.25;
+const DAY_DURATION_SEC = 180;
+let lastPhaseLabel = '';
+
+const SKY_COLORS = {
+    night:   new THREE.Color(0x0d1b2a),
+    dawn:    new THREE.Color(0xff9e80),
+    day:     new THREE.Color(0x87ceeb),
+    sunset:  new THREE.Color(0xff7043)
+};
+
+const SUN_COLORS = {
+    night:   new THREE.Color(0x5c6bc0),
+    dawn:    new THREE.Color(0xffcc80),
+    day:     new THREE.Color(0xfff8e1),
+    sunset:  new THREE.Color(0xff8a65)
+};
+
+const workSky = new THREE.Color();
+const workSun = new THREE.Color();
+
+export function updateDayNightCycle(dt, onNightStateChange) {
+    dayTime = (dayTime + dt / DAY_DURATION_SEC) % 1;
+
+    // Угол солнца (0.25 = полдень в зените, 0.75 = полночь)
+    const angle = (dayTime - 0.25) * Math.PI * 2;
+    const sunHeight = Math.cos(angle);
+    dirLight.position.set(Math.sin(angle) * 55, Math.max(12, sunHeight * 65 + 15), 25);
+
+    let phaseLabel = '☀️ День';
+    if (dayTime >= 0.18 && dayTime < 0.26) {
+        const t = (dayTime - 0.18) / 0.08;
+        workSky.copy(SKY_COLORS.dawn).lerp(SKY_COLORS.day, t);
+        workSun.copy(SUN_COLORS.dawn).lerp(SUN_COLORS.day, t);
+        dirLight.intensity = 0.65 + t * 0.5;
+        hemiLight.intensity = 0.45 + t * 0.3;
+        phaseLabel = '🌄 Рассвет';
+    } else if (dayTime >= 0.26 && dayTime < 0.68) {
+        workSky.copy(SKY_COLORS.day);
+        workSun.copy(SUN_COLORS.day);
+        dirLight.intensity = 1.15;
+        hemiLight.intensity = 0.75;
+        phaseLabel = '☀️ День';
+    } else if (dayTime >= 0.68 && dayTime < 0.78) {
+        const t = (dayTime - 0.68) / 0.10;
+        if (t < 0.5) {
+            workSky.copy(SKY_COLORS.day).lerp(SKY_COLORS.sunset, t * 2);
+            workSun.copy(SUN_COLORS.day).lerp(SUN_COLORS.sunset, t * 2);
+        } else {
+            workSky.copy(SKY_COLORS.sunset).lerp(SKY_COLORS.night, (t - 0.5) * 2);
+            workSun.copy(SUN_COLORS.sunset).lerp(SUN_COLORS.night, (t - 0.5) * 2);
+        }
+        dirLight.intensity = 1.15 - t * 0.85;
+        hemiLight.intensity = 0.75 - t * 0.5;
+        phaseLabel = '🌅 Закат';
+    } else {
+        if (dayTime >= 0.12 && dayTime < 0.18) {
+            const t = (dayTime - 0.12) / 0.06;
+            workSky.copy(SKY_COLORS.night).lerp(SKY_COLORS.dawn, t);
+            workSun.copy(SUN_COLORS.night).lerp(SUN_COLORS.dawn, t);
+            dirLight.intensity = 0.3 + t * 0.35;
+            hemiLight.intensity = 0.25 + t * 0.2;
+            phaseLabel = '🌄 Рассвет';
+        } else {
+            workSky.copy(SKY_COLORS.night);
+            workSun.copy(SUN_COLORS.night);
+            dirLight.intensity = 0.3;
+            hemiLight.intensity = 0.25;
+            phaseLabel = '🌙 Ночь';
+        }
+    }
+
+    scene.background.copy(workSky);
+    scene.fog.color.copy(workSky);
+    dirLight.color.copy(workSun);
+
+    const isNight = (dayTime >= 0.73 || dayTime < 0.21);
+    if (onNightStateChange) onNightStateChange(isNight);
+
+    if (phaseLabel !== lastPhaseLabel) {
+        lastPhaseLabel = phaseLabel;
+        const el = document.getElementById('time-of-day');
+        if (el) el.innerText = phaseLabel;
+    }
+}
+
 function createGroundTextures() {
     const size = 256;
     const colorCanvas = document.createElement('canvas');
@@ -54,13 +140,11 @@ function createGroundTextures() {
     bumpCanvas.height = size;
     const bCtx = bumpCanvas.getContext('2d');
 
-    // Базовый травяной фон
     ctx.fillStyle = '#74a83b';
     ctx.fillRect(0, 0, size, size);
     bCtx.fillStyle = '#808080';
     bCtx.fillRect(0, 0, size, size);
 
-    // Пятна почвы и мягкие переходы зелёного
     const tones = ['#689933', '#82b545', '#6b7c38', '#796849'];
     for (let i = 0; i < 420; i++) {
         const x = Math.random() * size;
@@ -79,7 +163,6 @@ function createGroundTextures() {
         bCtx.fill();
     }
 
-    // Мелкие травинки и песчинки
     ctx.globalAlpha = 0.45;
     bCtx.globalAlpha = 0.5;
     for (let i = 0; i < 900; i++) {
