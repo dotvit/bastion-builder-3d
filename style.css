@@ -28,6 +28,13 @@ body {
     flex-wrap: wrap;
 }
 
+.action-group {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    pointer-events: auto;
+}
+
 .stat {
     background: rgba(255, 255, 255, 0.92);
     padding: 8px 14px;
@@ -38,8 +45,24 @@ body {
     box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
 }
 
+#wave-status.warning {
+    background: #ffebee;
+    color: #c62828;
+    border: 2px solid #ef5350;
+    animation: pulse-warn 0.8s infinite alternate;
+}
+
+#wave-status.combat {
+    background: #b71c1c;
+    color: white;
+}
+
+@keyframes pulse-warn {
+    from { transform: scale(1); }
+    to { transform: scale(1.05); }
+}
+
 #btn-expand {
-    pointer-events: auto;
     background: #ff9800;
     color: white;
     border: none;
@@ -170,9 +193,13 @@ body {
     box-shadow: 0 3px 0 #1565c0;
 }
 
+#btn-upgrade.repair-mode {
+    background: #ff9800;
+    box-shadow: 0 3px 0 #e65100;
+}
+
 #btn-upgrade:active {
     transform: translateY(2px);
-    box-shadow: 0 1px 0 #1565c0;
 }
 
 #btn-upgrade:disabled {
