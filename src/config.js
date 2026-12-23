@@ -13,6 +13,14 @@ export const BUILDING_CONFIG = {
         income: {},
         baseHp: 50
     },
+    warehouse: {
+        name: 'Склад (2×2)',
+        cost: { gold: 40, wood: 30, stone: 15 },
+        income: {},
+        baseWorkers: 1,
+        workersPerLvl: 1,
+        baseHp: 450
+    },
     hall: {
         name: 'Ратуша (3×3)',
         cost: { gold: 100, wood: 50, stone: 25 },
