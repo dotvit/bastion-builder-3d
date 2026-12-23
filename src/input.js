@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { MAX_GRID, CELL_SIZE, BUILDING_CONFIG } from './config.js';
 import { state, worldToGrid, gridToWorld, hasEnoughResources } from './state.js';
 import { scene, camera, ground } from './scene.js';
-import { createBuildingMesh } from './meshes.js';
+import { createBuildingMesh, refreshRoadsAround } from './meshes.js';
 import { updateResourceUI, openUpgradePanel, closeUpgradePanel } from './ui.js';
 
 const previewMat = new THREE.MeshBasicMaterial({ color: 0x00ff00, transparent: true, opacity: 0.5 });
@@ -21,7 +21,6 @@ const mouse = new THREE.Vector2();
 let hoverGridPos = null;
 let downPos = { x: 0, y: 0 };
 
-// Постройки, которым не требуется соседняя дорога
 const NO_ROAD_REQUIRED = new Set(['road', 'hall', 'tower', 'wall']);
 
 function hasAdjacentRoad(gx, gz, w, h) {
@@ -177,6 +176,7 @@ export function initInputEvents() {
                     const idx = state.buildingsList.indexOf(target);
                     if (idx > -1) state.buildingsList.splice(idx, 1);
 
+                    const wasRoad = target.type === 'road';
                     const cost = BUILDING_CONFIG[target.type].cost;
                     state.resources.gold += Math.floor(cost.gold * 0.5);
                     state.resources.wood += Math.floor(cost.wood * 0.5);
@@ -188,6 +188,7 @@ export function initInputEvents() {
                             state.gridData[x][z] = null;
                         }
                     }
+                    if (wasRoad) refreshRoadsAround(target.gx, target.gz);
                 }
             }
             return;
@@ -199,7 +200,7 @@ export function initInputEvents() {
             state.resources.wood -= cfg.cost.wood;
             state.resources.stone -= cfg.cost.stone;
 
-            const mesh = createBuildingMesh(state.currentTool.type, state.currentTool.w, state.currentTool.h);
+            const mesh = createBuildingMesh(state.currentTool.type, state.currentTool.w, state.currentTool.h, gx, gz);
             const worldPos = gridToWorld(gx, gz, state.currentTool.w, state.currentTool.h);
             mesh.position.set(worldPos.x, 0, worldPos.z);
             scene.add(mesh);
@@ -223,6 +224,10 @@ export function initInputEvents() {
                 for (let z = gz; z < gz + state.currentTool.h; z++) {
                     state.gridData[x][z] = buildingObj;
                 }
+            }
+
+            if (currentTool.type === 'road') {
+                refreshRoadsAround(gx, gz);
             }
         }
     });
