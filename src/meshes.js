@@ -139,7 +139,7 @@ export function updateProceduralAnimations(dt) {
     }
 }
 function createCobbleMaterial() {
-    const size = 128;
+    const size = 256;
     const cCanvas = document.createElement('canvas');
     cCanvas.width = size;
     cCanvas.height = size;
@@ -150,33 +150,36 @@ function createCobbleMaterial() {
     bCanvas.height = size;
     const bCtx = bCanvas.getContext('2d');
 
-    ctx.fillStyle = '#5d534a';
+    // Тёплый песчано-земляной шов между камнями
+    ctx.fillStyle = '#6e6254';
     ctx.fillRect(0, 0, size, size);
-    bCtx.fillStyle = '#303030';
+    bCtx.fillStyle = '#252525';
     bCtx.fillRect(0, 0, size, size);
 
-    const stoneColors = ['#9aa5b1', '#829ab1', '#a39e93', '#7b8794', '#b0a99f'];
-    const rows = 4;
-    const cols = 4;
+    const stoneColors = ['#b0b8c1', '#9aa5b1', '#c2b9ac', '#8b97a4', '#d1c7b8'];
+    const rows = 6;
+    const cols = 6;
     const cellW = size / cols;
     const cellH = size / rows;
 
     for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
-            const offsetX = (r % 2) * (cellW * 0.45);
-            const cx = ((c * cellW + offsetX) % size) + cellW * 0.1;
-            const cy = r * cellH + cellH * 0.12;
-            const w = cellW * 0.78;
+            const jitterX = Math.sin(r * 7 + c * 13) * 3;
+            const jitterY = Math.cos(r * 11 + c * 5) * 3;
+            const offsetX = (r % 2) * (cellW * 0.48);
+            const cx = ((c * cellW + offsetX) % size) + cellW * 0.1 + jitterX;
+            const cy = r * cellH + cellH * 0.1 + jitterY;
+            const w = cellW * 0.76;
             const h = cellH * 0.74;
 
-            ctx.fillStyle = stoneColors[(r * 3 + c) % stoneColors.length];
+            ctx.fillStyle = stoneColors[(r * 5 + c * 3) % stoneColors.length];
             ctx.beginPath();
-            ctx.roundRect(cx, cy, w, h, 5);
+            ctx.roundRect(cx, cy, w, h, 8);
             ctx.fill();
 
-            bCtx.fillStyle = '#dcdcdc';
+            bCtx.fillStyle = '#e5e5e5';
             bCtx.beginPath();
-            bCtx.roundRect(cx, cy, w, h, 5);
+            bCtx.roundRect(cx, cy, w, h, 8);
             bCtx.fill();
         }
     }
@@ -192,12 +195,13 @@ function createCobbleMaterial() {
     return new THREE.MeshStandardMaterial({
         map,
         bumpMap,
-        bumpScale: 0.14,
-        roughness: 0.85
+        bumpScale: 0.16,
+        roughness: 0.82
     });
 }
 
 const COBBLE_MAT = createCobbleMaterial();
+const PLAZA_TRIM_MAT = new THREE.MeshLambertMaterial({ color: 0x90a4ae });
 
 function isRoadAt(gx, gz) {
     if (gx < 0 || gx >= MAX_GRID || gz < 0 || gz >= MAX_GRID) return false;
@@ -209,8 +213,9 @@ export function createRoadMesh(gx, gz) {
     const group = new THREE.Group();
     const s = CELL_SIZE;
 
-    const dirtBed = new THREE.Mesh(new THREE.BoxGeometry(s, 0.05, s), MAT.dirtEdge);
-    dirtBed.position.y = 0.025;
+    // Мягкая песчано-земляная подложка чуть уже клетки, чтобы трава красиво подступала по краям
+    const dirtBed = new THREE.Mesh(new THREE.BoxGeometry(s * 0.94, 0.04, s * 0.94), MAT.dirtEdge);
+    dirtBed.position.y = 0.02;
     dirtBed.receiveShadow = true;
     group.add(dirtBed);
 
@@ -220,49 +225,81 @@ export function createRoadMesh(gx, gz) {
     const e = isRoadAt(gx + 1, gz);
     const neighbors = (n ? 1 : 0) + (south ? 1 : 0) + (w ? 1 : 0) + (e ? 1 : 0);
 
-    const roadW = s * 0.68;
-    const center = new THREE.Mesh(new THREE.BoxGeometry(roadW, 0.09, roadW), COBBLE_MAT);
-    center.position.y = 0.045;
-    center.receiveShadow = true;
-    group.add(center);
+    const roadW = s * 0.64;
+    const armLen = s * 0.5;
 
-    const armLen = (s - roadW) / 2;
+    // Плавный круглый центр: превращает повороты на 90° в мягкую дугу без острых углов
+    const hubRadius = neighbors >= 3 ? roadW * 0.68 : roadW * 0.5;
+    const centerDisc = new THREE.Mesh(new THREE.CylinderGeometry(hubRadius, hubRadius * 1.05, 0.09, 20), COBBLE_MAT);
+    centerDisc.position.y = 0.045;
+    centerDisc.receiveShadow = true;
+    group.add(centerDisc);
+
+    // Рукава дороги к подключённым соседям
     if (n) {
         const arm = new THREE.Mesh(new THREE.BoxGeometry(roadW, 0.09, armLen), COBBLE_MAT);
-        arm.position.set(0, 0.045, -(roadW / 2 + armLen / 2));
+        arm.position.set(0, 0.045, -armLen / 2);
         arm.receiveShadow = true;
         group.add(arm);
     }
     if (south) {
         const arm = new THREE.Mesh(new THREE.BoxGeometry(roadW, 0.09, armLen), COBBLE_MAT);
-        arm.position.set(0, 0.045, roadW / 2 + armLen / 2);
+        arm.position.set(0, 0.045, armLen / 2);
         arm.receiveShadow = true;
         group.add(arm);
     }
     if (w) {
         const arm = new THREE.Mesh(new THREE.BoxGeometry(armLen, 0.09, roadW), COBBLE_MAT);
-        arm.position.set(-(roadW / 2 + armLen / 2), 0.045, 0);
+        arm.position.set(-armLen / 2, 0.045, 0);
         arm.receiveShadow = true;
         group.add(arm);
     }
     if (e) {
         const arm = new THREE.Mesh(new THREE.BoxGeometry(armLen, 0.09, roadW), COBBLE_MAT);
-        arm.position.set(roadW / 2 + armLen / 2, 0.045, 0);
+        arm.position.set(armLen / 2, 0.045, 0);
         arm.receiveShadow = true;
         group.add(arm);
     }
 
+    // Декор для X-образного перекрёстка-площади: каменное кольцо в центре
+    if (neighbors === 4) {
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.42, 16), PLAZA_TRIM_MAT);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.095;
+        group.add(ring);
+    }
+
+    // Декор для тупика: аккуратные округлые плоские камни-ступеньки
+    if (neighbors === 1) {
+        const stepGeo = new THREE.CylinderGeometry(0.16, 0.19, 0.08, 10);
+        const dirX = w ? 1 : (e ? -1 : 0);
+        const dirZ = n ? 1 : (south ? -1 : 0);
+        const stone = new THREE.Mesh(stepGeo, PLAZA_TRIM_MAT);
+        stone.position.set(dirX * 0.52, 0.04, dirZ * 0.52);
+        stone.receiveShadow = true;
+        group.add(stone);
+    }
+
+    // Уличный кованый фонарь с кронштейном на перекрёстках (3 или 4 направления)
     if (neighbors >= 3) {
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 1.4, 6), MAT.timber);
-        pole.position.set(s * 0.38, 0.7, s * 0.38);
-        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.25, 0.22), getWindowMat());
-        lamp.position.set(s * 0.38, 1.45, s * 0.38);
+        const fx = s * 0.38;
+        const fz = s * 0.38;
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.25, 8), MAT.stoneDark);
+        base.position.set(fx, 0.125, fz);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 1.35, 6), MAT.timber);
+        pole.position.set(fx, 0.85, fz);
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.16, 4), MAT.wallTrim);
+        cap.position.set(fx, 1.65, fz);
+        cap.rotation.y = Math.PI / 4;
+        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.24, 0.2), getWindowMat());
+        lamp.position.set(fx, 1.48, fz);
         lamp.userData.isWindow = true;
-        group.add(pole, lamp);
+        group.add(base, pole, cap, lamp);
     }
 
     return group;
 }
+
 
 export function refreshRoadsAround(gx, gz) {
     const coords = [
