@@ -6,6 +6,7 @@ import { updateResourceUI, openUpgradePanel, updateActionButtonState, updateRecr
 import { updatePreviewGeometry, resetToSelectTool, initInputEvents } from './src/input.js';
 import { generateEnemyLairs, updateCombat, updateGoalBanner } from './src/combat.js';
 import { updateTransport } from './src/transport.js';
+import { initProceduralNature, updateAtmosphere } from './src/atmosphere.js';
 
 function initGreatMonument() {
     const gx = 22;
@@ -36,6 +37,7 @@ function initGreatMonument() {
 updateUnlockedBorder();
 initGreatMonument();
 generateMapResources();
+initProceduralNature();
 generateEnemyLairs();
 updateResourceUI();
 updateGoalBanner();
@@ -63,14 +65,19 @@ setInterval(() => {
 }, 1000);
 
 let lastTime = performance.now();
+let currentIsNight = false;
 
 function animate(now) {
     requestAnimationFrame(animate);
     const dt = Math.min((now - lastTime) / 1000, 0.1);
     lastTime = now;
 
-    updateDayNightCycle(dt, setCityLightsLit);
+    updateDayNightCycle(dt, (isNight) => {
+        currentIsNight = isNight;
+        setCityLightsLit(isNight);
+    });
     updateClouds(dt);
+    updateAtmosphere(dt, currentIsNight);
     updateProceduralAnimations(dt);
     updateTransport(dt);
     updateCombat(dt);
