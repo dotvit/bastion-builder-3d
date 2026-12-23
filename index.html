@@ -21,7 +21,7 @@
             <div class="stat">🪵 <span id="res-wood">250</span></div>
             <div class="stat">🪨 <span id="res-stone">120</span></div>
             <div class="stat">👥 Люди: <span id="res-free-pop">0</span> своб. | <span id="res-pop">0</span>/<span id="res-max-pop">0</span></div>
-            <div class="stat">⚔️ Армия: <span id="res-free-soldiers">0</span> своб. | <span id="res-soldiers">0</span>/<span id="res-max-soldiers">0</span></div>
+            <div class="stat">⚔️ Армия: 🛡️<span id="res-soldiers">0</span> 🏹<span id="res-archers">0</span> / <span id="res-max-soldiers">0</span></div>
             <div class="stat">🗺️ <span id="zone-size">24x24</span></div>
         </div>
         <div class="action-group">
@@ -42,9 +42,11 @@
             <div id="upg-next">После апгрейда</div>
 
             <div id="barracks-controls" class="hidden">
-                <button type="button" id="btn-recruit">Нанять воина (15🪙 + 1👥)</button>
+                <button type="button" id="btn-recruit">🛡️ Стражник (15🪙 + 1👥)</button>
+                <button type="button" id="btn-recruit-archer">🏹 Лучник (20🪙 + 1👥)</button>
+                <button type="button" id="btn-attack-lair">⚔️ Атаковать логово!</button>
                 <label class="auto-recruit-label">
-                    <input type="checkbox" id="chk-auto-recruit"> Автонаём по квотам
+                    <input type="checkbox" id="chk-auto-recruit"> Автонаём стражников на башни
                 </label>
             </div>
 
@@ -62,13 +64,13 @@
         <button type="button" class="build-btn" data-type="sawmill" data-w="2" data-h="2">Лесопилка 2×2 (30🪙 10🪵)</button>
         <button type="button" class="build-btn" data-type="quarry" data-w="2" data-h="2">Каменоломня 2×2 (40🪙 30🪵)</button>
         <button type="button" class="build-btn" data-type="barracks" data-w="2" data-h="2">Казарма 2×2 (50🪙 40🪵 20🪨)</button>
-        <button type="button" class="build-btn" data-type="wall" data-w="1" data-h="1">Стена 1×1 (10🪵 15🪨)</button>
-        <button type="button" class="build-btn" data-type="tower" data-w="1" data-h="1">Башня 1×1 (40🪙 20🪵 30🪨)</button>
+        <button type="button" id="btn-wall" class="build-btn" data-type="wall" data-w="1" data-h="1">Стена 1×1 (10🪵 15🪨)</button>
+        <button type="button" id="btn-tower" class="build-btn" data-type="tower" data-w="1" data-h="1">Башня 1×1 (40🪙 20🪵 30🪨)</button>
         <button type="button" class="build-btn delete-mode" data-type="delete" data-w="1" data-h="1">Снести</button>
     </div>
 
-    <div id="hint">Кварталы 12×12 | Первые 3 минуты — мирное строительство | Все здания строятся вдоль дорог</div>
+    <div id="hint">Наймите Лучников в Казарме и нажмите «Атаковать логово», чтобы отправить отряд на штурм!</div>
 
-    <script type="module" src="game.js?v=15"></script>
+    <script type="module" src="game.js?v=16"></script>
 </body>
 </html>
