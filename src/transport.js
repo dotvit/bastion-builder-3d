@@ -53,20 +53,22 @@ function createHorseCartMesh(resType) {
 
     group.add(bed, leftSide, rightSide, backBoard, leftWheel, rightWheel, leftShaft, rightShaft);
 
+    // Отдельная группа груза в кузове — скрывается на обратном пути
+    const cargoGroup = new THREE.Group();
     if (resType === 'wood') {
         const logGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.6, 7);
         logGeo.rotateX(Math.PI / 2);
         [[-0.09, 0.35], [0.09, 0.35], [0, 0.46]].forEach(([lx, ly]) => {
             const log = new THREE.Mesh(logGeo, LOG_MAT);
             log.position.set(lx, ly, -0.34);
-            group.add(log);
+            cargoGroup.add(log);
         });
     } else if (resType === 'stone') {
         const blockGeo = new THREE.BoxGeometry(0.2, 0.16, 0.24);
         [[-0.11, 0.37, -0.22], [0.11, 0.37, -0.22], [0, 0.37, -0.46], [0, 0.52, -0.32]].forEach(([bx, by, bz]) => {
             const blk = new THREE.Mesh(blockGeo, STONE_MAT);
             blk.position.set(bx, by, bz);
-            group.add(blk);
+            cargoGroup.add(blk);
         });
     } else if (resType === 'wheat') {
         const sheafGeo = new THREE.CylinderGeometry(0.08, 0.09, 0.58, 7);
@@ -74,14 +76,14 @@ function createHorseCartMesh(resType) {
         [[-0.1, 0.36], [0.1, 0.36], [0, 0.48]].forEach(([sx, sy]) => {
             const sheaf = new THREE.Mesh(sheafGeo, WHEAT_MAT);
             sheaf.position.set(sx, sy, -0.34);
-            group.add(sheaf);
+            cargoGroup.add(sheaf);
         });
     } else if (resType === 'flour') {
         const sackGeo = new THREE.DodecahedronGeometry(0.13, 0);
         [[-0.1, 0.36, -0.22], [0.1, 0.36, -0.22], [-0.09, 0.36, -0.46], [0.09, 0.36, -0.46], [0, 0.49, -0.34]].forEach(([fx, fy, fz]) => {
             const sack = new THREE.Mesh(sackGeo, FLOUR_MAT);
             sack.position.set(fx, fy, fz);
-            group.add(sack);
+            cargoGroup.add(sack);
         });
     } else if (resType === 'bread') {
         const basket = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.15, 0.46), CART_WOOD);
@@ -90,12 +92,13 @@ function createHorseCartMesh(resType) {
         loaf1.position.set(-0.07, 0.43, -0.26);
         const loaf2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.1, 0), GOLD_MAT);
         loaf2.position.set(0.08, 0.43, -0.4);
-        group.add(basket, loaf1, loaf2);
+        cargoGroup.add(basket, loaf1, loaf2);
     } else {
         const chest = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, 0.4), GOLD_MAT);
         chest.position.set(0, 0.39, -0.34);
-        group.add(chest);
+        cargoGroup.add(chest);
     }
+    group.add(cargoGroup);
 
     const coatMat = HORSE_COATS[Math.floor(Math.random() * HORSE_COATS.length)];
     const horseBody = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.26, 0.54), coatMat);
@@ -129,7 +132,7 @@ function createHorseCartMesh(resType) {
     br.position.set(0.08, 0.15, 0.2);
 
     group.add(horseBody, neck, head, mane, tail, fl, fr, bl, br);
-    group.userData = { leftWheel, rightWheel, legs: [fl, br, fr, bl] };
+    group.userData = { leftWheel, rightWheel, legs: [fl, br, fr, bl], cargoGroup };
     return group;
 }
 function getAdjacentRoads(building) {
@@ -236,12 +239,13 @@ function getRightLanePos(path, idx) {
 }
 
 export function spawnResourceCart(sourceBuilding, resType, amount, customTargets = null) {
+    // Пока собственная упряжка здания в рейсе (туда или обратно) — новую не выпускаем, груз копится на дворе
+    const hasBusyCart = carts.some(c => c.sourceId === sourceBuilding);
+    if (hasBusyCart) return false;
+
     const targets = customTargets || getStorageBuildings();
     const route = findRoadPathToTargets(sourceBuilding, targets);
     if (!route || route.path.length === 0) return false;
-
-    const activeFromThis = carts.filter(c => c.sourceId === sourceBuilding).length;
-    if (activeFromThis >= 2) return false;
 
     const mesh = createHorseCartMesh(resType);
     const startPt = getRightLanePos(route.path, 0);
@@ -256,7 +260,8 @@ export function spawnResourceCart(sourceBuilding, resType, amount, customTargets
         amount,
         path: route.path,
         stepIdx: 1,
-        speed: 4.8,
+        returning: false,
+        speed: 2.4,
         gaitPhase: Math.random() * Math.PI * 2
     });
     return true;
@@ -267,16 +272,30 @@ export function updateTransport(dt) {
         const cart = carts[i];
 
         if (cart.stepIdx >= cart.path.length) {
-            const tb = cart.targetBuilding;
-            if (cart.resType === 'wheat' && tb && !tb.isBroken) {
-                tb.localWheat = (tb.localWheat || 0) + cart.amount;
-            } else if (cart.resType === 'flour' && tb && !tb.isBroken) {
-                tb.localFlour = (tb.localFlour || 0) + cart.amount;
-            } else {
-                const targetRes = cart.resType === 'bread' ? 'gold' : cart.resType;
-                state.resources[targetRes] += cart.amount;
+            if (!cart.returning) {
+                // Приехали на склад/получателю: выгружаем весь накопленный груз
+                const tb = cart.targetBuilding;
+                if (cart.resType === 'wheat' && tb && !tb.isBroken) {
+                    tb.localWheat = (tb.localWheat || 0) + cart.amount;
+                } else if (cart.resType === 'flour' && tb && !tb.isBroken) {
+                    tb.localFlour = (tb.localFlour || 0) + cart.amount;
+                } else {
+                    const targetRes = cart.resType === 'bread' ? 'gold' : cart.resType;
+                    state.resources[targetRes] += cart.amount;
+                }
+                updateResourceUI();
+
+                // Разворачиваемся и едем пустыми обратно на родное производство
+                cart.returning = true;
+                cart.path = cart.path.slice().reverse();
+                cart.stepIdx = 1;
+                if (cart.mesh.userData.cargoGroup) {
+                    cart.mesh.userData.cargoGroup.visible = false;
+                }
+                continue;
             }
-            updateResourceUI();
+
+            // Вернулись пустыми на родной двор — теперь можно брать следующую партию
             scene.remove(cart.mesh);
             carts.splice(i, 1);
             continue;
@@ -299,7 +318,7 @@ export function updateTransport(dt) {
             leftWheel.rotation.x += move * 4.5;
             rightWheel.rotation.x += move * 4.5;
 
-            cart.gaitPhase += dt * 14;
+            cart.gaitPhase += dt * 8;
             const swing = Math.sin(cart.gaitPhase) * 0.42;
             legs[0].rotation.x = swing;
             legs[1].rotation.x = swing;
