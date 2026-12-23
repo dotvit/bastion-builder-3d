@@ -1,6 +1,6 @@
-import { BUILDING_CONFIG, RECRUIT_GOLD_COST, ARCHER_GOLD_COST } from './config.js';
+import { BUILDING_CONFIG, RECRUIT_GOLD_COST, ARCHER_GOLD_COST, SECTOR_SIZE } from './config.js';
 import { state } from './state.js';
-import { spawnResourceCart } from './transport.js';
+import { spawnResourceCart, findRoadPathToHall } from './transport.js';
 
 export function getBuildingHousing(b) {
     if (b.isBroken || b.isMonument) return 0;
@@ -26,17 +26,39 @@ export function getTowerRequiredGarrison(b) {
     return cfg && cfg.baseGarrison ? cfg.baseGarrison + Math.floor((b.level - 1) / cfg.garrisonStepLvl) : 0;
 }
 
+// Бонус Амбара: +20% к эффективности аграрных построек (Поле, Мельница, Пекарня) в радиусе 12 клеток
+export function getBarnBonusMultiplier(b) {
+    let bonus = 1.0;
+    state.buildingsList.forEach(other => {
+        if (other.type !== 'barn' || other.isBroken) return;
+        const reqW = getBuildingRequiredWorkers(other);
+        if ((other.assignedWorkers || 0) < reqW) return;
+
+        const dist = Math.hypot(other.gx - b.gx, other.gz - b.gz);
+        if (dist <= SECTOR_SIZE) {
+            bonus += 0.2 + (other.level - 1) * 0.05;
+        }
+    });
+    return bonus;
+}
+
 export function recalculatePopulation() {
     let totalHousing = 0;
     let totalQuota = 0;
+    let grainCap = 40; // Базовая вместимость амбара при Ратуше
 
     state.buildingsList.forEach(b => {
         totalHousing += getBuildingHousing(b);
         totalQuota += getBuildingQuota(b);
+        if (b.type === 'barn' && !b.isBroken) {
+            const cfg = BUILDING_CONFIG.barn;
+            grainCap += cfg.baseStorage + (b.level - 1) * cfg.storagePerLvl;
+        }
     });
 
     state.resources.maxHousing = totalHousing;
     state.resources.maxArmyQuota = totalQuota;
+    state.resources.maxGrainStorage = grainCap;
 
     if (state.resources.civilians > state.resources.maxHousing) {
         state.resources.civilians = state.resources.maxHousing;
@@ -102,7 +124,7 @@ export function tickEconomy() {
     let changed = false;
 
     state.buildingsList.forEach(b => {
-        if (b.isBroken || b.isMonument) return;
+        if (b.isBroken || b.isMonument || b.type === 'barn') return;
         const cfg = BUILDING_CONFIG[b.type];
         if (!cfg) return;
 
@@ -121,6 +143,55 @@ export function tickEconomy() {
             return;
         }
 
+        // Для работы цепочки нужна связь по дороге с Ратушей
+        if (!findRoadPathToHall(b)) return;
+
+        // 1. Пшеничное поле: выращивает сырую пшеницу 🌾
+        if (b.type === 'field') {
+            const agroMult = getBarnBonusMultiplier(b);
+            const gain = inc.wheat * mult * eff * agroMult;
+            if (state.resources.wheat < state.resources.maxGrainStorage) {
+                state.resources.wheat = Math.min(state.resources.maxGrainStorage, state.resources.wheat + gain);
+                changed = true;
+            }
+            return;
+        }
+
+        // 2. Мельница: перемалывает Пшеницу 🌾 -> Муку 🥡 (1 к 1)
+        if (b.type === 'mill') {
+            const agroMult = getBarnBonusMultiplier(b);
+            const rate = inc.flour * mult * eff * agroMult;
+            const actual = Math.min(state.resources.wheat, rate);
+            if (actual > 0 && state.resources.flour < state.resources.maxGrainStorage) {
+                state.resources.wheat -= actual;
+                state.resources.flour = Math.min(state.resources.maxGrainStorage, state.resources.flour + actual);
+                changed = true;
+            }
+            return;
+        }
+
+        // 3. Пекарня: выпекает хлеб из Муки 🥡 и отправляет золотой груз повозкой 🥖->🪙
+        if (b.type === 'bakery') {
+            const agroMult = getBarnBonusMultiplier(b);
+            const flourNeeded = 2.0 * mult * eff;
+            if (state.resources.flour >= flourNeeded) {
+                state.resources.flour -= flourNeeded;
+                const goldProduced = inc.gold * mult * eff * agroMult;
+                b.pendingCargo = (b.pendingCargo || 0) + goldProduced;
+                changed = true;
+
+                const batchSize = Math.max(8, Math.ceil(goldProduced * 2));
+                if (b.pendingCargo >= batchSize) {
+                    const sendAmount = Math.floor(b.pendingCargo);
+                    if (spawnResourceCart(b, 'bread', sendAmount)) {
+                        b.pendingCargo -= sendAmount;
+                    }
+                }
+            }
+            return;
+        }
+
+        // 4. Остальные здания (Дом, Рынок, Лесопилка, Каменоломня)
         let resType = null;
         let produced = 0;
 
@@ -146,10 +217,13 @@ export function tickEconomy() {
 
 export function tickPopulationGrowth() {
     const hasWorkingHall = state.buildingsList.some(b => b.type === 'hall' && !b.isBroken);
+    const hasWorkingBarn = state.buildingsList.some(b => b.type === 'barn' && !b.isBroken);
     let changed = false;
 
     if (hasWorkingHall && state.resources.civilians < state.resources.maxHousing) {
-        state.resources.civilians += 1;
+        // Если есть Амбар и запасы муки — жители прибывают быстрее (+1 дополнительный житель)
+        const bonusCitizen = (hasWorkingBarn && state.resources.flour >= 5) ? 1 : 0;
+        state.resources.civilians = Math.min(state.resources.maxHousing, state.resources.civilians + 1 + bonusCitizen);
         changed = true;
     }
     if (state.autoRecruitEnabled && recruitSoldier()) {
