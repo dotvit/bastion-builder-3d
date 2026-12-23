@@ -10,6 +10,7 @@ export const state = {
         maxHousing: 0,
         freeCivilians: 0,
         soldiers: 0,
+        archers: 0,
         maxArmyQuota: 0,
         freeSoldiers: 0
     },
