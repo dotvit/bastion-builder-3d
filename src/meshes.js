@@ -639,6 +639,169 @@ function buildTowerCozy() {
     group.userData.guardMesh = guard;
     return group;
 }
+function buildQuarryDetailed(width, depth, gx, gz, cellW, cellH) {
+    const group = new THREE.Group();
+
+    const pit = new THREE.Mesh(new THREE.BoxGeometry(width, 0.16, depth), MAT.stoneDark);
+    pit.position.y = 0.08;
+    pit.receiveShadow = true;
+
+    const rock1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 0), MAT.rock);
+    rock1.position.set(-width * 0.22, 0.72, -depth * 0.2);
+    rock1.scale.set(1.25, 0.95, 1.05);
+    rock1.castShadow = true;
+
+    const rock2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.68, 0), MAT.stoneLight);
+    rock2.position.set(0.15, 0.52, -depth * 0.26);
+    rock2.scale.set(1.1, 0.85, 0.9);
+    rock2.castShadow = true;
+
+    const rock3 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.5, 0), MAT.wallTrim);
+    rock3.position.set(-width * 0.3, 0.42, 0.25);
+    rock3.castShadow = true;
+
+    const mast = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.8, 0.24), MAT.timber);
+    mast.position.set(width * 0.2, 1.5, -0.15);
+    mast.castShadow = true;
+
+    const brace = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.1, 0.16), MAT.timber);
+    brace.position.set(width * 0.12, 2.25, -0.15);
+    brace.rotation.z = 0.65;
+
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.2, 0.2), MAT.timber);
+    arm.position.set(width * 0.04, 2.82, -0.15);
+    arm.rotation.z = 0.18;
+
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.46, 8), MAT.plank);
+    drum.rotation.x = Math.PI / 2;
+    drum.position.set(width * 0.2, 1.15, -0.15);
+    animatedParts.push({ obj: drum, axis: 'z', speed: 2.2 });
+
+    const bucket = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.38, 0.46), MAT.gold);
+    bucket.position.set(-width * 0.14, 1.75, -0.15);
+    bucket.castShadow = true;
+    animatedParts.push({ obj: bucket, baseY: 1.75, bob: 0.38, speed: 2.2 });
+
+    const rail1 = new THREE.Mesh(new THREE.BoxGeometry(width * 0.72, 0.08, 0.08), MAT.wallTrim);
+    rail1.position.set(0.05, 0.18, depth * 0.26);
+    const rail2 = new THREE.Mesh(new THREE.BoxGeometry(width * 0.72, 0.08, 0.08), MAT.wallTrim);
+    rail2.position.set(0.05, 0.18, depth * 0.38);
+
+    const cart = new THREE.Group();
+    cart.position.set(0.05, 0.36, depth * 0.32);
+    const cartBox = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.34, 0.44), MAT.timber);
+    cartBox.castShadow = true;
+    const ore = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), MAT.stoneLight);
+    ore.position.y = 0.2;
+    cart.add(cartBox, ore);
+    animatedParts.push({ obj: cart, baseY: 0.36, bob: 0.03, speed: 5.0 });
+
+    const block1 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.32, 0.35), MAT.stoneLight);
+    block1.position.set(width * 0.34, 0.32, -depth * 0.32);
+    const block2 = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.32, 0.32), MAT.stoneLight);
+    block2.position.set(width * 0.34, 0.64, -depth * 0.32);
+
+    group.add(pit, rock1, rock2, rock3, mast, brace, arm, drum, bucket, rail1, rail2, cart, block1, block2);
+    group.rotation.y = getRotationFacingRoad(gx, gz, cellW, cellH);
+    return group;
+}
+
+function buildHallDetailed(width, depth, gx, gz, cellW, cellH) {
+    const group = new THREE.Group();
+    const w = width * 0.88;
+    const d = depth * 0.82;
+
+    const step1 = new THREE.Mesh(new THREE.BoxGeometry(w + 0.45, 0.26, d + 0.55), MAT.stoneDark);
+    step1.position.y = 0.13;
+    step1.receiveShadow = true;
+    const step2 = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 0.24, d + 0.25), MAT.stoneLight);
+    step2.position.y = 0.38;
+    step2.receiveShadow = true;
+
+    const mainBody = new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, 2.8, d * 0.86), MAT.hallB);
+    mainBody.position.y = 1.9;
+    mainBody.castShadow = true;
+    mainBody.receiveShadow = true;
+
+    const leftWing = new THREE.Mesh(new THREE.BoxGeometry(w * 0.24, 2.2, d * 0.72), MAT.houseWall);
+    leftWing.position.set(-w * 0.38, 1.6, 0);
+    leftWing.castShadow = true;
+
+    const rightWing = new THREE.Mesh(new THREE.BoxGeometry(w * 0.24, 2.2, d * 0.72), MAT.houseWall);
+    rightWing.position.set(w * 0.38, 1.6, 0);
+    rightWing.castShadow = true;
+
+    const mainRoof = createPitchedRoof(w * 0.68, d * 0.94, 1.35, MAT.farmBarn);
+    mainRoof.position.y = 3.3;
+
+    const wingRoofGeo = createPitchedRoof(w * 0.28, d * 0.78, 0.9, MAT.hallT);
+    const leftRoof = wingRoofGeo.clone();
+    leftRoof.position.set(-w * 0.38, 2.7, 0);
+    const rightRoof = wingRoofGeo.clone();
+    rightRoof.position.set(w * 0.38, 2.7, 0);
+
+    const porticoRoof = createPitchedRoof(w * 0.48, 0.85, 0.65, MAT.farmBarn);
+    porticoRoof.position.set(0, 2.35, d * 0.44);
+
+    const colGeo = new THREE.CylinderGeometry(0.11, 0.13, 1.85, 8);
+    [-w * 0.19, -w * 0.07, w * 0.07, w * 0.19].forEach(cx => {
+        const col = new THREE.Mesh(colGeo, MAT.monumentSt);
+        col.position.set(cx, 1.42, d * 0.52);
+        col.castShadow = true;
+        group.add(col);
+    });
+
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.35, 0.14), MAT.houseDoor);
+    door.position.set(0, 1.18, d * 0.43);
+
+    [-w * 0.38, w * 0.38].forEach(wx => {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.85, d * 0.76), getWindowMat());
+        win.position.set(wx, 1.65, 0);
+        win.userData.isWindow = true;
+        group.add(win);
+    });
+
+    const upperWin = new THREE.Mesh(new THREE.BoxGeometry(w * 0.44, 0.55, d * 0.9), getWindowMat());
+    upperWin.position.set(0, 2.75, 0);
+    upperWin.userData.isWindow = true;
+
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(w * 0.28, 2.7, d * 0.32), MAT.hallT);
+    tower.position.set(0, 4.65, -d * 0.05);
+    tower.castShadow = true;
+
+    const clockRim = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.12, 16), MAT.gold);
+    clockRim.rotation.x = Math.PI / 2;
+    clockRim.position.set(0, 5.15, d * 0.12);
+
+    const clockFace = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.14, 16), getWindowMat());
+    clockFace.rotation.x = Math.PI / 2;
+    clockFace.position.set(0, 5.15, d * 0.12);
+    clockFace.userData.isWindow = true;
+
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.32, 0.04), MAT.timber);
+    hand.position.set(0, 5.15, d * 0.2);
+    animatedParts.push({ obj: hand, axis: 'z', speed: -0.6 });
+
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(w * 0.24, 1.45, 4), MAT.gold);
+    spire.position.set(0, 6.72, -d * 0.05);
+    spire.rotation.y = Math.PI / 4;
+    spire.castShadow = true;
+
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.38, 1.1, 0.38), MAT.wallTrim);
+    chimney.position.set(w * 0.38, 3.6, -d * 0.15);
+    const chimTop = new THREE.Object3D();
+    chimTop.position.set(w * 0.38, 4.2, -d * 0.15);
+    group.add(chimTop);
+    smokeEmitters.push({ obj: chimTop, parent: group, timer: 0.8 });
+
+    group.add(
+        step1, step2, mainBody, leftWing, rightWing,
+        mainRoof, leftRoof, rightRoof, porticoRoof,
+        door, upperWin, tower, clockRim, clockFace, hand, spire, chimney
+    );
+    group.rotation.y = getRotationFacingRoad(gx, gz, cellW, cellH);
+    return group;
+}
 export function createBuildingMesh(type, w, h, gx = 0, gz = 0) {
     const width = w * CELL_SIZE - 0.15;
     const depth = h * CELL_SIZE - 0.15;
@@ -649,25 +812,10 @@ export function createBuildingMesh(type, w, h, gx = 0, gz = 0) {
     if (type === 'farm') return buildFarmCozy(width, depth);
     if (type === 'sawmill') return buildSawmillCozy(width, depth);
     if (type === 'tower') return buildTowerCozy();
+    if (type === 'quarry') return buildQuarryDetailed(width, depth, gx, gz, w, h);
+    if (type === 'hall') return buildHallDetailed(width, depth, gx, gz, w, h);
 
-    if (type === 'quarry') {
-        const pit = new THREE.Mesh(new THREE.BoxGeometry(width, 0.18, depth), MAT.stoneDark);
-        pit.position.y = 0.09;
-        pit.receiveShadow = true;
-        const cliff = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 0), MAT.rock);
-        cliff.position.set(-width * 0.2, 0.65, -depth * 0.18);
-        cliff.scale.set(1.2, 0.9, 1.0);
-        cliff.castShadow = true;
-        const mast = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.7, 0.24), MAT.timber);
-        mast.position.set(width * 0.22, 1.45, 0.1);
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.2, 0.2), MAT.timber);
-        arm.position.set(width * 0.05, 2.7, 0.1);
-        arm.rotation.z = 0.2;
-        const bucket = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.4, 0.45), MAT.gold);
-        bucket.position.set(-width * 0.12, 1.7, 0.1);
-        animatedParts.push({ obj: bucket, baseY: 1.7, bob: 0.35, speed: 2.2 });
-        group.add(pit, cliff, mast, arm, bucket);
-    } else if (type === 'market') {
+    if (type === 'market') {
         const floor = new THREE.Mesh(new THREE.BoxGeometry(width, 0.25, depth), MAT.marketFloor);
         floor.position.y = 0.125;
         floor.receiveShadow = true;
@@ -717,24 +865,6 @@ export function createBuildingMesh(type, w, h, gx = 0, gz = 0) {
         const flag = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.4, 0.06), MAT.gold);
         flag.position.set(width * 0.35 + 0.32, 3.35, depth * 0.3);
         group.add(base, roof, flagPole, flag);
-    } else if (type === 'hall') {
-        const step = new THREE.Mesh(new THREE.BoxGeometry(width, 0.45, depth), MAT.stoneDark);
-        step.position.y = 0.225;
-        const base = new THREE.Mesh(new THREE.BoxGeometry(width * 0.9, 3.1, depth * 0.9), MAT.hallB);
-        base.position.y = 1.95;
-        base.castShadow = true;
-        const roof = createPitchedRoof(width * 0.96, depth * 0.96, 1.5, MAT.farmBarn);
-        roof.position.y = 3.5;
-        const win = new THREE.Mesh(new THREE.BoxGeometry(width * 0.94, 0.75, depth * 0.52), getWindowMat());
-        win.position.y = 2.0;
-        win.userData.isWindow = true;
-        const tower = new THREE.Mesh(new THREE.BoxGeometry(width * 0.34, 2.8, depth * 0.34), MAT.hallT);
-        tower.position.y = 4.9;
-        tower.castShadow = true;
-        const spire = new THREE.Mesh(new THREE.ConeGeometry(width * 0.26, 1.2, 4), MAT.gold);
-        spire.position.y = 6.85;
-        spire.rotation.y = Math.PI / 4;
-        group.add(step, base, roof, win, tower, spire);
     }
     return group;
 }
