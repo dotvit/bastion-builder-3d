@@ -10,7 +10,6 @@ const previewMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), previewMat);
 previewMesh.visible = false;
 scene.add(previewMesh);
 
-// Кольцо радиуса стрельбы башни при строительстве
 const rangeMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.25, side: THREE.DoubleSide });
 const rangeRing = new THREE.Mesh(new THREE.RingGeometry(BUILDING_CONFIG.tower.baseRange - 0.2, BUILDING_CONFIG.tower.baseRange, 48), rangeMat);
 rangeRing.rotation.x = -Math.PI / 2;
@@ -21,6 +20,24 @@ const raycaster = new THREE.Raycaster();
 const mouse = new THREE.Vector2();
 let hoverGridPos = null;
 let downPos = { x: 0, y: 0 };
+
+// Постройки, которым не требуется соседняя дорога
+const NO_ROAD_REQUIRED = new Set(['road', 'hall', 'tower', 'wall']);
+
+function hasAdjacentRoad(gx, gz, w, h) {
+    for (let x = gx - 1; x <= gx + w; x++) {
+        for (let z = gz - 1; z <= gz + h; z++) {
+            const isCorner = (x < gx || x >= gx + w) && (z < gz || z >= gz + h);
+            if (isCorner) continue;
+
+            if (x >= 0 && x < MAX_GRID && z >= 0 && z < MAX_GRID) {
+                const cell = state.gridData[x][z];
+                if (cell && cell.type === 'road') return true;
+            }
+        }
+    }
+    return false;
+}
 
 function hasAdjacentResource(gx, gz, w, h, resType) {
     for (let x = gx - 1; x <= gx + w; x++) {
@@ -47,6 +64,8 @@ function canBuild(gx, gz, w, h, type) {
             if (state.gridData[x][z] !== null) return false;
         }
     }
+
+    if (!NO_ROAD_REQUIRED.has(type) && !hasAdjacentRoad(gx, gz, w, h)) return false;
     if (cfg.reqResource && !hasAdjacentResource(gx, gz, w, h, cfg.reqResource)) return false;
     return true;
 }
@@ -152,7 +171,7 @@ export function initInputEvents() {
         if (state.currentTool.type === 'delete') {
             if (gx >= 0 && gx < MAX_GRID && gz >= 0 && gz < MAX_GRID) {
                 const target = state.gridData[gx][gz];
-                if (target && !target.isResource) {
+                if (target && !target.isResource && !target.isMonument && !target.isLair) {
                     if (state.selectedBuilding === target) closeUpgradePanel();
                     scene.remove(target.mesh);
                     const idx = state.buildingsList.indexOf(target);
@@ -189,6 +208,7 @@ export function initInputEvents() {
                 type: state.currentTool.type,
                 level: 1,
                 hp: cfg.baseHp,
+                pendingCargo: 0,
                 assignedWorkers: 0,
                 assignedSoldiers: 0,
                 gx, gz,
