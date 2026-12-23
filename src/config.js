@@ -29,12 +29,36 @@ export const BUILDING_CONFIG = {
         housingPerLvl: 2,
         baseHp: 220
     },
-    farm: {
-        name: 'Ферма (3×3)',
-        cost: { gold: 35, wood: 25, stone: 0 },
-        income: { gold: 3 },
-        baseHousing: 2,
-        housingPerLvl: 1,
+    field: {
+        name: 'Пшеничное поле (2×2)',
+        cost: { gold: 15, wood: 10, stone: 0 },
+        income: { wheat: 3 },
+        baseWorkers: 1,
+        workersPerLvl: 1,
+        baseHp: 180
+    },
+    mill: {
+        name: 'Мельница (2×2)',
+        cost: { gold: 35, wood: 25, stone: 10 },
+        income: { flour: 3 },
+        baseWorkers: 2,
+        workersPerLvl: 1,
+        baseHp: 260
+    },
+    barn: {
+        name: 'Амбар (2×2)',
+        cost: { gold: 30, wood: 25, stone: 0 },
+        income: {},
+        baseStorage: 100,
+        storagePerLvl: 50,
+        baseWorkers: 1,
+        workersPerLvl: 1,
+        baseHp: 280
+    },
+    bakery: {
+        name: 'Пекарня (2×2)',
+        cost: { gold: 45, wood: 30, stone: 15 },
+        income: { gold: 11 },
         baseWorkers: 2,
         workersPerLvl: 1,
         baseHp: 280
