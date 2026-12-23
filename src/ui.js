@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CELL_SIZE, BUILDING_CONFIG, RECRUIT_GOLD_COST, ARCHER_GOLD_COST, MAX_GRID } from './config.js';
+import { CELL_SIZE, BUILDING_CONFIG, RECRUIT_GOLD_COST, ARCHER_GOLD_COST, ARCHER_BREAD_COST, MAX_GRID } from './config.js';
 import { state, gridToWorld, hasEnoughResources, getUpgradeCost, getBuildingMaxHp } from './state.js';
 import { scene, updateUnlockedBorder } from './scene.js';
 import { applyBuildingVisualTier, createMonumentMesh } from './meshes.js';
@@ -18,7 +18,6 @@ import {
 
 let selectionBox = null;
 let selectedRangeRing = null;
-
 const MONUMENT_STAGES = [
     { gold: 250,  wood: 200,  stone: 150,  desc: 'Ярус 1: Каменное основание' },
     { gold: 600,  wood: 450,  stone: 350,  desc: 'Ярус 2: Золотая колоннада' },
@@ -26,7 +25,6 @@ const MONUMENT_STAGES = [
     { gold: 2200, wood: 1600, stone: 1400, desc: 'Ярус 4: Солнечное кольцо' },
     { gold: 4000, wood: 3000, stone: 2500, desc: 'Ярус 5: Маяк Победы (нужно зачистить все логова!)', reqClearLairs: true }
 ];
-
 function formatCostText(cost) {
     const parts = [];
     if (cost.gold > 0) parts.push(`${cost.gold}🪙`);
@@ -34,7 +32,6 @@ function formatCostText(cost) {
     if (cost.stone > 0) parts.push(`${cost.stone}🪨`);
     return parts.join(' ');
 }
-
 function getRepairCost(building) {
     const base = BUILDING_CONFIG[building.type].cost;
     return {
@@ -43,22 +40,20 @@ function getRepairCost(building) {
         stone: Math.ceil(base.stone * 0.25)
     };
 }
-
 export function updateResourceUI() {
     recalculatePopulation();
     document.getElementById('res-gold').innerText = Math.floor(state.resources.gold);
     document.getElementById('res-wood').innerText = Math.floor(state.resources.wood);
     document.getElementById('res-stone').innerText = Math.floor(state.resources.stone);
-
     const wheatEl = document.getElementById('res-wheat');
     if (wheatEl) wheatEl.innerText = `${Math.floor(state.resources.wheat)}/${state.resources.maxGrainStorage}`;
     const flourEl = document.getElementById('res-flour');
     if (flourEl) flourEl.innerText = `${Math.floor(state.resources.flour)}/${state.resources.maxGrainStorage}`;
-
+    const breadEl = document.getElementById('res-bread');
+    if (breadEl) breadEl.innerText = Math.floor(state.resources.bread || 0);
     document.getElementById('res-free-pop').innerText = state.resources.freeCivilians;
     document.getElementById('res-pop').innerText = state.resources.civilians;
     document.getElementById('res-max-pop').innerText = state.resources.maxHousing;
-
     document.getElementById('res-soldiers').innerText = state.resources.soldiers;
     document.getElementById('res-archers').innerText = state.resources.archers || 0;
     document.getElementById('res-max-soldiers').innerText = state.resources.maxArmyQuota;
@@ -66,13 +61,13 @@ export function updateResourceUI() {
 export function updateRecruitButtonState() {
     const totalArmy = state.resources.soldiers + (state.resources.archers || 0);
     const hasSpace = totalArmy < state.resources.maxArmyQuota && state.resources.freeCivilians >= 1;
-
     const btn = document.getElementById('btn-recruit');
     if (btn) btn.disabled = !(hasSpace && state.resources.gold >= RECRUIT_GOLD_COST);
-
     const archerBtn = document.getElementById('btn-recruit-archer');
-    if (archerBtn) archerBtn.disabled = !(hasSpace && state.resources.gold >= ARCHER_GOLD_COST);
-
+    if (archerBtn) {
+        const hasBread = (state.resources.bread || 0) >= ARCHER_BREAD_COST;
+        archerBtn.disabled = !(hasSpace && state.resources.gold >= ARCHER_GOLD_COST && hasBread);
+    }
     const attackBtn = document.getElementById('btn-attack-lair');
     if (attackBtn) {
         const archerCount = state.resources.archers || 0;
@@ -85,12 +80,10 @@ export function updateRecruitButtonState() {
         }
     }
 }
-
 export function updateActionButtonState() {
     const b = state.selectedBuilding;
     const upgBtn = document.getElementById('btn-upgrade');
     if (!b || !upgBtn) return;
-
     if (b.isMonument) {
         if (b.stage >= 5) {
             upgBtn.classList.remove('repair-mode');
@@ -107,7 +100,6 @@ export function updateActionButtonState() {
         upgBtn.disabled = lockedByLairs || !hasEnoughResources(nextStage);
         return;
     }
-
     if (b.isBroken) {
         const repCost = getRepairCost(b);
         upgBtn.classList.add('repair-mode');
@@ -120,7 +112,6 @@ export function updateActionButtonState() {
         upgBtn.disabled = !hasEnoughResources(upgCost);
     }
 }
-
 export function closeUpgradePanel() {
     state.selectedBuilding = null;
     document.getElementById('upgrade-panel').classList.add('hidden');
@@ -136,15 +127,12 @@ export function closeUpgradePanel() {
 export function openUpgradePanel(building) {
     state.selectedBuilding = building;
     recalculatePopulation();
-
     document.getElementById('upgrade-panel').classList.remove('hidden');
-
     if (selectionBox) scene.remove(selectionBox);
     if (selectedRangeRing) {
         scene.remove(selectedRangeRing);
         selectedRangeRing = null;
     }
-
     const boxW = building.w * CELL_SIZE;
     const boxD = building.h * CELL_SIZE;
     const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(boxW, 0.3, boxD));
@@ -162,7 +150,6 @@ export function openUpgradePanel(building) {
         document.getElementById('upg-title').innerText = 'Великий Монумент';
         document.getElementById('upg-level').innerText = `${building.stage} / 5`;
         document.getElementById('upg-tier').innerText = 'Чудо Света';
-
         if (building.stage >= 5) {
             workersEl.innerText = '🏆 ВСЕ 5 ЯРУСОВ ПОСТРОЕНЫ!';
             workersEl.style.color = '#2e7d32';
@@ -182,7 +169,6 @@ export function openUpgradePanel(building) {
     }
 
     const cfg = BUILDING_CONFIG[building.type];
-
     if (building.type === 'tower' && !building.isBroken) {
         const r = cfg.baseRange + building.level * 0.25;
         const rGeo = new THREE.RingGeometry(r - 0.2, r, 48);
@@ -211,7 +197,6 @@ export function openUpgradePanel(building) {
 
     const curMult = 1 + (building.level - 1) * 0.25;
     const nextMult = 1 + building.level * 0.25;
-
     if (building.type === 'barracks') {
         const curQ = getBuildingQuota(building);
         const totalArmy = state.resources.soldiers + (state.resources.archers || 0);
@@ -255,7 +240,6 @@ export function openUpgradePanel(building) {
         const reqW = getBuildingRequiredWorkers(building);
         const curW = building.assignedWorkers || 0;
         const eff = reqW > 0 ? (curW / reqW) : 1;
-
         if (!hasRoad && building.type !== 'warehouse') {
             workersEl.innerText = '⚠️ Нет дороги к Складу/городу!';
             workersEl.style.color = '#d32f2f';
@@ -265,7 +249,6 @@ export function openUpgradePanel(building) {
                 : `👷 Рабочие: ${curW}/${reqW} (активно)`;
             workersEl.style.color = curW < reqW ? '#d32f2f' : '#2e7d32';
         }
-
         if (building.type === 'warehouse') {
             statEl.innerText = 'Принимает повозки: 🪵 брёвна, 🪨 камень, 🥖 хлеб, 🪙 товары';
             nextEl.innerText = `Прочность склада: ${getBuildingMaxHp(building)} HP`;
@@ -284,8 +267,8 @@ export function openUpgradePanel(building) {
             nextEl.innerText = `Макс. на след. ур: +${(cfg.income.flour * nextMult * agroMult).toFixed(1)} 🥡/сек`;
         } else if (building.type === 'bakery') {
             const agroMult = getBarnBonusMultiplier(building);
-            statEl.innerText = `Мука: ${Math.floor(building.localFlour || 0)} 🥡 | Хлеб на Склад: +${(cfg.income.gold * curMult * eff * agroMult).toFixed(1)} 🪙/сек`;
-            nextEl.innerText = `Макс. на след. ур: +${(cfg.income.gold * nextMult * agroMult).toFixed(1)} 🪙/сек`;
+            statEl.innerText = `Мука: ${Math.floor(building.localFlour || 0)} 🥡 | Выпечка: +${(cfg.income.bread * curMult * eff * agroMult).toFixed(1)} 🥖/сек`;
+            nextEl.innerText = `Макс. на след. ур: +${(cfg.income.bread * nextMult * agroMult).toFixed(1)} 🥖/сек`;
         } else if (cfg.income.wood) {
             statEl.innerText = `Добыча на Склад: +${(cfg.income.wood * curMult * eff).toFixed(1)} 🪵/сек`;
             nextEl.innerText = `Макс. на след. ур: +${(cfg.income.wood * nextMult).toFixed(1)} 🪵/сек`;
@@ -302,19 +285,16 @@ export function openUpgradePanel(building) {
         statEl.innerText = 'Соединяет производства, Амбар, Пекарню и Склад';
         nextEl.innerText = 'Повозки едут по правой полосе, люди — по обочине';
     }
-
     updateActionButtonState();
 }
 export function initUIEvents(onToolSelected, onToolReset) {
     document.getElementById('btn-close-upg').addEventListener('click', closeUpgradePanel);
-
     document.getElementById('btn-recruit').addEventListener('click', () => {
         if (recruitSoldier()) {
             updateResourceUI();
             if (state.selectedBuilding) openUpgradePanel(state.selectedBuilding);
         }
     });
-
     document.getElementById('btn-recruit-archer').addEventListener('click', () => {
         if (recruitArcher()) {
             spawnPlayerArcher();
@@ -322,49 +302,40 @@ export function initUIEvents(onToolSelected, onToolReset) {
             if (state.selectedBuilding) openUpgradePanel(state.selectedBuilding);
         }
     });
-
     document.getElementById('btn-attack-lair').addEventListener('click', () => {
         if (startLairAssault()) {
             updateRecruitButtonState();
         }
     });
-
     document.getElementById('chk-auto-recruit').addEventListener('change', (e) => {
         state.autoRecruitEnabled = e.target.checked;
     });
-
     document.getElementById('btn-upgrade').addEventListener('click', () => {
         const b = state.selectedBuilding;
         if (!b) return;
-
         if (b.isMonument) {
             if (b.stage >= 5) return;
             const st = MONUMENT_STAGES[b.stage];
             if (st.reqClearLairs && lairs.length > 0) return;
             if (!hasEnoughResources(st)) return;
-
             state.resources.gold -= st.gold;
             state.resources.wood -= st.wood;
             state.resources.stone -= st.stone;
             b.stage += 1;
-
             scene.remove(b.mesh);
             const newMesh = createMonumentMesh(b.stage);
             const pos = gridToWorld(b.gx, b.gz, b.w, b.h);
             newMesh.position.set(pos.x, 0, pos.z);
             scene.add(newMesh);
             b.mesh = newMesh;
-
             updateResourceUI();
             updateGoalBanner();
             openUpgradePanel(b);
             return;
         }
-
         if (b.isBroken) {
             const repCost = getRepairCost(b);
             if (!hasEnoughResources(repCost)) return;
-
             state.resources.gold -= repCost.gold;
             state.resources.wood -= repCost.wood;
             state.resources.stone -= repCost.stone;
@@ -374,14 +345,11 @@ export function initUIEvents(onToolSelected, onToolReset) {
             openUpgradePanel(b);
             return;
         }
-
         const cost = getUpgradeCost(b);
         if (!hasEnoughResources(cost)) return;
-
         state.resources.gold -= cost.gold;
         state.resources.wood -= cost.wood;
         state.resources.stone -= cost.stone;
-
         b.level += 1;
         b.hp = getBuildingMaxHp(b);
         if (b.hpBar) {
@@ -392,7 +360,6 @@ export function initUIEvents(onToolSelected, onToolReset) {
         updateResourceUI();
         openUpgradePanel(b);
     });
-
     document.querySelectorAll('.build-btn').forEach(btn => {
         btn.addEventListener('click', () => {
             if (btn.classList.contains('active') && btn.dataset.type !== 'select') {
@@ -409,13 +376,11 @@ export function initUIEvents(onToolSelected, onToolReset) {
             onToolSelected();
         });
     });
-
     document.getElementById('btn-expand').addEventListener('click', (e) => {
         if (state.unlockedRadius < MAX_GRID / 2 && state.resources.gold >= 150 && state.resources.wood >= 80) {
             state.resources.gold -= 150;
             state.resources.wood -= 80;
             updateResourceUI();
-
             state.unlockedRadius += 12;
             updateUnlockedBorder();
             if (state.unlockedRadius >= MAX_GRID / 2) {
