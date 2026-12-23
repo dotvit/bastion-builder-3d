@@ -1,172 +1,51 @@
-export function openUpgradePanel(building) {
-    state.selectedBuilding = building;
-    recalculatePopulation();
+import { state } from './src/state.js';
+import { scene, camera, renderer, controls, updateUnlockedBorder } from './src/scene.js';
+import { generateMapResources } from './src/meshes.js';
+import { tickEconomy, tickPopulationGrowth } from './src/economy.js';
+import { updateResourceUI, openUpgradePanel, updateActionButtonState, updateRecruitButtonState, initUIEvents } from './src/ui.js';
+import { updatePreviewGeometry, resetToSelectTool, initInputEvents } from './src/input.js';
+import { updateCombat } from './src/combat.js';
 
-    const cfg = BUILDING_CONFIG[building.type];
-    document.getElementById('upgrade-panel').classList.remove('hidden');
+// Инициализация мира и интерфейса
+updateUnlockedBorder();
+generateMapResources();
+updateResourceUI();
 
-    if (selectionBox) scene.remove(selectionBox);
-    const boxW = building.w * CELL_SIZE;
-    const boxD = building.h * CELL_SIZE;
-    const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(boxW, 0.3, boxD));
-    selectionBox = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: building.isBroken ? 0xff9800 : 0x00e5ff }));
-    const worldPos = gridToWorld(building.gx, building.gz, building.w, building.h);
-    selectionBox.position.set(worldPos.x, 0.15, worldPos.z);
-    scene.add(selectionBox);
+initUIEvents(updatePreviewGeometry, resetToSelectTool);
+initInputEvents();
 
-    const tier = Math.floor((building.level - 1) / 10) + 1;
-    document.getElementById('upg-title').innerText = cfg.name;
-    document.getElementById('upg-level').innerText = building.level;
-    document.getElementById('upg-tier').innerText = `Эпоха ${tier}`;
+// Предварительная компиляция шейдеров
+renderer.compile(scene, camera);
 
-    const workersEl = document.getElementById('upg-workers');
-    const statEl = document.getElementById('upg-stat');
-    const nextEl = document.getElementById('upg-next');
-    document.getElementById('barracks-controls').classList.toggle('hidden', building.type !== 'barracks');
-
-    if (building.isBroken) {
-        document.getElementById('barracks-controls').classList.add('hidden');
-        workersEl.innerText = '🔥 ЗДАНИЕ ПОВРЕЖДЕНО ВРАГАМИ';
-        workersEl.style.color = '#d32f2f';
-        statEl.innerText = 'Работа остановлена до ремонта';
-        nextEl.innerText = `Уровень (${building.level}) сохранится после починки`;
-        updateActionButtonState();
-        return;
-    }
-
-    const curMult = 1 + (building.level - 1) * 0.25;
-    const nextMult = 1 + building.level * 0.25;
-
-    if (building.type === 'barracks') {
-        const curQ = getBuildingQuota(building);
-        workersEl.innerText = `Квоты армии: +${curQ} бойцов`;
-        workersEl.style.color = '#1565c0';
-        statEl.innerText = `Общий лимит армии: ${state.resources.soldiers} / ${state.resources.maxArmyQuota}`;
-        nextEl.innerText = `После апгрейда: +${curQ + cfg.quotaPerLvl} квот`;
-        document.getElementById('chk-auto-recruit').checked = state.autoRecruitEnabled;
-        updateRecruitButtonState();
-    } else if (building.type === 'tower') {
-        const reqS = getTowerRequiredGarrison(building);
-        const curS = building.assignedSoldiers || 0;
-        const eff = reqS > 0 ? (curS / reqS) : 1;
-        workersEl.innerText = curS < reqS
-            ? `⚠️ Гарнизон: ${curS}/${reqS} воинов (нужны бойцы!)`
-            : `⚔️ Гарнизон: ${curS}/${reqS} воинов`;
-        workersEl.style.color = curS < reqS ? '#d32f2f' : '#2e7d32';
-        statEl.innerText = `Урон: ${(cfg.baseDamage * curMult * eff).toFixed(1)} | Дальность: ${(cfg.baseRange + building.level * 0.2).toFixed(1)}`;
-        nextEl.innerText = `Макс. урон на след. ур: ${(cfg.baseDamage * nextMult).toFixed(1)}`;
-    } else if (building.type === 'wall') {
-        workersEl.innerText = 'Фортификация (без персонала)';
-        workersEl.style.color = '#555';
-        statEl.innerText = `Прочность стены: ${getBuildingMaxHp(building)} HP`;
-        nextEl.innerText = `После апгрейда: ${Math.round(cfg.baseHp * (1 + building.level * 0.35))} HP`;
-    } else if (cfg.baseHousing) {
-        const curCap = getBuildingHousing(building);
-        workersEl.innerText = `Жилых мест: ${curCap} чел. (след. ур: ${curCap + cfg.housingPerLvl})`;
-        workersEl.style.color = '#2e7d32';
-        statEl.innerText = `Налог: +${(cfg.income.gold * curMult).toFixed(1)} 🪙/сек`;
-        nextEl.innerText = `После апгрейда: +${(cfg.income.gold * nextMult).toFixed(1)} 🪙/сек`;
-    } else if (cfg.baseWorkers) {
-        const reqW = getBuildingRequiredWorkers(building);
-        const curW = building.assignedWorkers || 0;
-        const eff = reqW > 0 ? (curW / reqW) : 1;
-        workersEl.innerText = curW < reqW
-            ? `⚠️ Рабочие: ${curW}/${reqW} (не хватает людей!)`
-            : `👷 Рабочие: ${curW}/${reqW} (100% штат)`;
-        workersEl.style.color = curW < reqW ? '#d32f2f' : '#2e7d32';
-
-        if (cfg.income.wood) {
-            statEl.innerText = `Добыча: +${(cfg.income.wood * curMult * eff).toFixed(1)} 🪵/сек`;
-            nextEl.innerText = `Макс. на след. ур: +${(cfg.income.wood * nextMult).toFixed(1)} 🪵/сек`;
-        } else if (cfg.income.stone) {
-            statEl.innerText = `Добыча: +${(cfg.income.stone * curMult * eff).toFixed(1)} 🪨/сек`;
-            nextEl.innerText = `Макс. на след. ур: +${(cfg.income.stone * nextMult).toFixed(1)} 🪨/сек`;
-        }
-    } else {
-        workersEl.innerText = 'Рабочие не требуются';
-        workersEl.style.color = '#555';
-        statEl.innerText = 'Инфраструктура города';
-        nextEl.innerText = `Прочность: ${getBuildingMaxHp(building)} HP`;
-    }
-
-    updateActionButtonState();
-}
-
-export function initUIEvents(onToolSelected, onToolReset) {
-    document.getElementById('btn-close-upg').addEventListener('click', closeUpgradePanel);
-
-    document.getElementById('btn-recruit').addEventListener('click', () => {
-        if (recruitSoldier()) {
-            updateResourceUI();
-            if (state.selectedBuilding) openUpgradePanel(state.selectedBuilding);
-        }
-    });
-
-    document.getElementById('chk-auto-recruit').addEventListener('change', (e) => {
-        state.autoRecruitEnabled = e.target.checked;
-    });
-
-    document.getElementById('btn-upgrade').addEventListener('click', () => {
-        const b = state.selectedBuilding;
-        if (!b) return;
-
-        if (b.isBroken) {
-            const repCost = getRepairCost(b);
-            if (!hasEnoughResources(repCost)) return;
-
-            state.resources.gold -= repCost.gold;
-            state.resources.wood -= repCost.wood;
-            state.resources.stone -= repCost.stone;
-            b.hp = getBuildingMaxHp(b);
-            setBuildingBrokenState(b, false);
-            updateResourceUI();
-            openUpgradePanel(b);
-            return;
-        }
-
-        const cost = getUpgradeCost(b);
-        if (!hasEnoughResources(cost)) return;
-
-        state.resources.gold -= cost.gold;
-        state.resources.wood -= cost.wood;
-        state.resources.stone -= cost.stone;
-
-        b.level += 1;
-        b.hp = getBuildingMaxHp(b);
-        applyBuildingVisualTier(b);
+// Таймер роста населения в Ратуше и автонайма (раз в 3 сек)
+setInterval(() => {
+    if (tickPopulationGrowth()) {
         updateResourceUI();
-        openUpgradePanel(b);
-    });
+        if (state.selectedBuilding) openUpgradePanel(state.selectedBuilding);
+    }
+}, 3000);
 
-    document.querySelectorAll('.build-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            if (btn.classList.contains('active') && btn.dataset.type !== 'select') {
-                onToolReset();
-                return;
-            }
-            document.querySelectorAll('.build-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            state.currentTool = {
-                type: btn.dataset.type,
-                w: parseInt(btn.dataset.w, 10),
-                h: parseInt(btn.dataset.h, 10)
-            };
-            onToolSelected();
-        });
-    });
-
-    document.getElementById('btn-expand').addEventListener('click', (e) => {
-        if (state.unlockedRadius < MAX_GRID / 2 && state.resources.gold >= 100 && state.resources.wood >= 50) {
-            state.resources.gold -= 100;
-            state.resources.wood -= 50;
-            updateResourceUI();
-
-            state.unlockedRadius += 5;
-            updateUnlockedBorder();
-            if (state.unlockedRadius >= MAX_GRID / 2) {
-                e.target.disabled = true;
-                e.target.innerText = 'Открыта вся карта';
-            }
+// Таймер экономики (раз в 1 сек)
+setInterval(() => {
+    if (tickEconomy()) {
+        updateResourceUI();
+        if (state.selectedBuilding) {
+            updateActionButtonState();
+            updateRecruitButtonState();
         }
-    });
+    }
+}, 1000);
+
+// Главный цикл отрисовки и боя
+let lastTime = performance.now();
+
+function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.min((now - lastTime) / 1000, 0.1);
+    lastTime = now;
+
+    updateCombat(dt);
+    controls.update();
+    renderer.render(scene, camera);
 }
+animate(performance.now());
