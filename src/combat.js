@@ -83,7 +83,7 @@ export function generateEnemyLairs() {
 
 export function setBuildingBrokenState(building, isBroken) {
     building.isBroken = isBroken;
-    if (!isBroken && building.hpBar) {
+    if (building.hpBar) {
         building.mesh.remove(building.hpBar);
         building.hpBar = null;
     }
@@ -98,7 +98,7 @@ export function setBuildingBrokenState(building, isBroken) {
         }
     });
 }
-function destroyFortification(building) {
+function destroyWall(building) {
     if (state.selectedBuilding === building) closeUpgradePanel();
     scene.remove(building.mesh);
 
@@ -202,7 +202,7 @@ export function updateCombat(dt) {
         updateGoalBanner();
     }
 
-    // 1. Спавн разбойников только после окончания 3-минутной мирной паузы
+    // 1. Спавн разбойников из активных логов после мирного времени
     lairs.forEach(lair => {
         updateHealthBar(lair.hpBar, lair.hp / lair.maxHp, camera);
         if (initialPeaceTimer > 0 || playerBuildings.length === 0) return;
@@ -214,7 +214,7 @@ export function updateCombat(dt) {
         }
     });
 
-    // 2. Стрельба башен (по врагам или по ближайшему логову в радиусе)
+    // 2. Стрельба укомплектованных башен (только если башня не сломана)
     state.buildingsList.forEach(b => {
         if (b.type !== 'tower' || b.isBroken) return;
         const cfg = BUILDING_CONFIG.tower;
@@ -357,8 +357,8 @@ export function updateCombat(dt) {
                 updateHealthBar(target.hpBar, target.hp / maxHp, camera);
 
                 if (target.hp <= 0) {
-                    if (target.type === 'wall' || target.type === 'tower') {
-                        destroyFortification(target);
+                    if (target.type === 'wall') {
+                        destroyWall(target);
                     } else {
                         target.hp = 0;
                         setBuildingBrokenState(target, true);
