@@ -4,37 +4,128 @@ import { state, gridToWorld } from './state.js';
 import { scene } from './scene.js';
 import { updateResourceUI } from './ui.js';
 
-const activeCarts = [];
+const carts = [];
 
-const CART_BODY_MAT = new THREE.MeshLambertMaterial({ color: 0x6d4c41 });
-const CARGO_MATS = {
-    gold:  new THREE.MeshLambertMaterial({ color: 0xffd54f }),
-    wood:  new THREE.MeshLambertMaterial({ color: 0x8d6e63 }),
-    stone: new THREE.MeshLambertMaterial({ color: 0xb0bec5 })
-};
+const HORSE_COATS = [
+    new THREE.MeshLambertMaterial({ color: 0x6d4c41 }),
+    new THREE.MeshLambertMaterial({ color: 0x3e2723 }),
+    new THREE.MeshLambertMaterial({ color: 0xf5f5f5 }),
+    new THREE.MeshLambertMaterial({ color: 0xa1887f })
+];
+const MANE_MAT   = new THREE.MeshLambertMaterial({ color: 0x212121 });
+const CART_WOOD  = new THREE.MeshLambertMaterial({ color: 0x8d6e63 });
+const CART_DARK  = new THREE.MeshLambertMaterial({ color: 0x4e342e });
+const WHEEL_MAT  = new THREE.MeshLambertMaterial({ color: 0x3e2723 });
+const GOLD_MAT   = new THREE.MeshLambertMaterial({ color: 0xffca28 });
+const LOG_MAT    = new THREE.MeshLambertMaterial({ color: 0x5d4037 });
+const STONE_MAT  = new THREE.MeshLambertMaterial({ color: 0xb0bec5 });
 
-const CART_GEO = new THREE.BoxGeometry(0.7, 0.35, 0.5);
-const CARGO_GEO = new THREE.BoxGeometry(0.45, 0.3, 0.35);
-
-function createCartMesh(resType) {
+function createHorseCartMesh(resType) {
     const group = new THREE.Group();
-    const body = new THREE.Mesh(CART_GEO, CART_BODY_MAT);
-    body.position.y = 0.25;
-    body.castShadow = true;
 
-    const cargo = new THREE.Mesh(CARGO_GEO, CARGO_MATS[resType] || CARGO_MATS.gold);
-    cargo.position.y = 0.5;
-    cargo.castShadow = true;
+    // --- 1. ТЕЛЕГА (сзади, z = -0.35) ---
+    const bed = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.12, 0.72), CART_WOOD);
+    bed.position.set(0, 0.24, -0.36);
+    bed.castShadow = true;
 
-    group.add(body, cargo);
+    const sideGeo = new THREE.BoxGeometry(0.06, 0.18, 0.72);
+    const leftSide = new THREE.Mesh(sideGeo, CART_DARK);
+    leftSide.position.set(-0.25, 0.36, -0.36);
+    const rightSide = new THREE.Mesh(sideGeo, CART_DARK);
+    rightSide.position.set(0.25, 0.36, -0.36);
+
+    const backBoard = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.18, 0.06), CART_DARK);
+    backBoard.position.set(0, 0.36, -0.7);
+
+    // Колёса телеги (вращаются при езде)
+    const wheelGeo = new THREE.CylinderGeometry(0.19, 0.19, 0.06, 12);
+    wheelGeo.rotateZ(Math.PI / 2);
+    const leftWheel = new THREE.Mesh(wheelGeo, WHEEL_MAT);
+    leftWheel.position.set(-0.31, 0.19, -0.36);
+    const rightWheel = new THREE.Mesh(wheelGeo, WHEEL_MAT);
+    rightWheel.position.set(0.31, 0.19, -0.36);
+
+    // Оглобли от телеги к лошади
+    const shaftGeo = new THREE.BoxGeometry(0.04, 0.04, 0.65);
+    const leftShaft = new THREE.Mesh(shaftGeo, CART_DARK);
+    leftShaft.position.set(-0.18, 0.3, 0.22);
+    const rightShaft = new THREE.Mesh(shaftGeo, CART_DARK);
+    rightShaft.position.set(0.18, 0.3, 0.22);
+
+    group.add(bed, leftSide, rightSide, backBoard, leftWheel, rightWheel, leftShaft, rightShaft);
+
+    // --- 2. ГРУЗ В КУЗОВЕ В ЗАВИСИМОСТИ ОТ РЕСУРСА ---
+    if (resType === 'wood') {
+        const logGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.64, 7);
+        logGeo.rotateX(Math.PI / 2);
+        [[-0.1, 0.36], [0.1, 0.36], [0, 0.48]].forEach(([lx, ly]) => {
+            const log = new THREE.Mesh(logGeo, LOG_MAT);
+            log.position.set(lx, ly, -0.36);
+            log.castShadow = true;
+            group.add(log);
+        });
+    } else if (resType === 'stone') {
+        const blockGeo = new THREE.BoxGeometry(0.22, 0.18, 0.26);
+        [[-0.12, 0.38, -0.24], [0.12, 0.38, -0.24], [0, 0.38, -0.5], [0, 0.54, -0.34]].forEach(([bx, by, bz]) => {
+            const blk = new THREE.Mesh(blockGeo, STONE_MAT);
+            blk.position.set(bx, by, bz);
+            blk.castShadow = true;
+            group.add(blk);
+        });
+    } else {
+        const chest = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.24, 0.44), GOLD_MAT);
+        chest.position.set(0, 0.4, -0.36);
+        chest.castShadow = true;
+        group.add(chest);
+    }
+
+    // --- 3. ЛОШАДЬ (спереди, z = +0.42) ---
+    const coatMat = HORSE_COATS[Math.floor(Math.random() * HORSE_COATS.length)];
+    const horseBody = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.58), coatMat);
+    horseBody.position.set(0, 0.44, 0.42);
+    horseBody.castShadow = true;
+
+    const neck = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.34, 0.18), coatMat);
+    neck.position.set(0, 0.64, 0.68);
+    neck.rotation.x = 0.42;
+
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.16, 0.28), coatMat);
+    head.position.set(0, 0.78, 0.8);
+    head.rotation.x = 0.25;
+
+    const mane = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.32, 0.08), MANE_MAT);
+    mane.position.set(0, 0.68, 0.61);
+    mane.rotation.x = 0.42;
+
+    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.05, 0.34, 6), MANE_MAT);
+    tail.position.set(0, 0.38, 0.11);
+    tail.rotation.x = -0.3;
+
+    // 4 ноги лошади для анимации шага
+    const legGeo = new THREE.BoxGeometry(0.065, 0.32, 0.065);
+    const fl = new THREE.Mesh(legGeo, coatMat);
+    fl.position.set(-0.09, 0.16, 0.62);
+    const fr = new THREE.Mesh(legGeo, coatMat);
+    fr.position.set(0.09, 0.16, 0.62);
+    const bl = new THREE.Mesh(legGeo, coatMat);
+    bl.position.set(-0.09, 0.16, 0.22);
+    const br = new THREE.Mesh(legGeo, coatMat);
+    br.position.set(0.09, 0.16, 0.22);
+
+    group.add(horseBody, neck, head, mane, tail, fl, fr, bl, br);
+    group.userData = {
+        leftWheel,
+        rightWheel,
+        legs: [fl, br, fr, bl]
+    };
+
     return group;
 }
 
-function getAdjacentRoadCells(building) {
+function getAdjacentRoads(building) {
     const roads = [];
     for (let x = building.gx - 1; x <= building.gx + building.w; x++) {
         for (let z = building.gz - 1; z <= building.gz + building.h; z++) {
-            // Исключаем диагональные углы — дорога должна примыкать стороной
             const isCorner = (x < building.gx || x >= building.gx + building.w) &&
                              (z < building.gz || z >= building.gz + building.h);
             if (isCorner) continue;
@@ -50,39 +141,45 @@ function getAdjacentRoadCells(building) {
     return roads;
 }
 
-// Поиск кратчайшего маршрута по дорогам от здания до ближайшей работающей Ратуши
-export function findRoadPathToHall(building) {
-    const startRoads = getAdjacentRoadCells(building);
+export function findRoadPathToHall(sourceBuilding) {
+    const startRoads = getAdjacentRoads(sourceBuilding);
     if (startRoads.length === 0) return null;
 
     const halls = state.buildingsList.filter(b => b.type === 'hall' && !b.isBroken);
     if (halls.length === 0) return null;
 
-    const goalSet = new Set();
+    const goalKeys = new Set();
     halls.forEach(hall => {
-        getAdjacentRoadCells(hall).forEach(r => goalSet.add(`${r.gx},${r.gz}`));
+        getAdjacentRoads(hall).forEach(r => goalKeys.add(`${r.gx},${r.gz}`));
     });
-    if (goalSet.size === 0) return null;
+    if (goalKeys.size === 0) return null;
 
     const queue = [];
-    const cameFrom = new Map();
+    const parent = new Map();
 
     startRoads.forEach(r => {
         const key = `${r.gx},${r.gz}`;
-        queue.push(r);
-        cameFrom.set(key, null);
+        if (!parent.has(key)) {
+            parent.set(key, null);
+            queue.push(r);
+        }
     });
 
     const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-    let foundKey = null;
 
     while (queue.length > 0) {
         const cur = queue.shift();
         const curKey = `${cur.gx},${cur.gz}`;
 
-        if (goalSet.has(curKey)) {
-            foundKey = curKey;
-            break;
+        if (goalKeys.has(curKey)) {
+            const path = [];
+            let trace = curKey;
+            while (trace) {
+                const [px, pz] = trace.split(',').map(Number);
+                path.unshift(gridToWorld(px, pz, 1, 1));
+                trace = parent.get(trace);
+            }
+            return path;
         }
 
         for (let i = 0; i < dirs.length; i++) {
@@ -90,74 +187,79 @@ export function findRoadPathToHall(building) {
             const nz = cur.gz + dirs[i][1];
             if (nx < 0 || nx >= MAX_GRID || nz < 0 || nz >= MAX_GRID) continue;
 
-            const nKey = `${nx},${nz}`;
-            if (cameFrom.has(nKey)) continue;
-
             const cell = state.gridData[nx][nz];
             if (cell && cell.type === 'road') {
-                cameFrom.set(nKey, curKey);
-                queue.push({ gx: nx, gz: nz });
+                const nKey = `${nx},${nz}`;
+                if (!parent.has(nKey)) {
+                    parent.set(nKey, curKey);
+                    queue.push({ gx: nx, gz: nz });
+                }
             }
         }
     }
-
-    if (!foundKey) return null;
-
-    const waypoints = [];
-    let stepKey = foundKey;
-    while (stepKey) {
-        const [gx, gz] = stepKey.split(',').map(Number);
-        const pos = gridToWorld(gx, gz, 1, 1);
-        waypoints.unshift(new THREE.Vector3(pos.x, 0.1, pos.z));
-        stepKey = cameFrom.get(stepKey);
-    }
-
-    return waypoints;
+    return null;
 }
 
-export function spawnResourceCart(building, resType, amount) {
-    const path = findRoadPathToHall(building);
+export function spawnResourceCart(sourceBuilding, resType, amount) {
+    const path = findRoadPathToHall(sourceBuilding);
     if (!path || path.length === 0) return false;
 
-    const mesh = createCartMesh(resType);
-    mesh.position.copy(path[0]);
+    const activeFromThis = carts.filter(c => c.sourceId === sourceBuilding).length;
+    if (activeFromThis >= 2) return false;
+
+    const mesh = createHorseCartMesh(resType);
+    mesh.position.set(path[0].x, 0.05, path[0].z);
     scene.add(mesh);
 
-    activeCarts.push({
+    carts.push({
         mesh,
-        path,
-        targetIdx: 1,
+        sourceId: sourceBuilding,
         resType,
         amount,
-        speed: 6.5
+        path,
+        stepIdx: 1,
+        speed: 4.8,
+        gaitPhase: Math.random() * Math.PI * 2
     });
     return true;
 }
 
 export function updateTransport(dt) {
-    for (let i = activeCarts.length - 1; i >= 0; i--) {
-        const cart = activeCarts[i];
+    for (let i = carts.length - 1; i >= 0; i--) {
+        const cart = carts[i];
 
-        if (cart.targetIdx >= cart.path.length) {
+        if (cart.stepIdx >= cart.path.length) {
             state.resources[cart.resType] += cart.amount;
             updateResourceUI();
             scene.remove(cart.mesh);
-            activeCarts.splice(i, 1);
+            carts.splice(i, 1);
             continue;
         }
 
-        const target = cart.path[cart.targetIdx];
+        const target = cart.path[cart.stepIdx];
         const dx = target.x - cart.mesh.position.x;
         const dz = target.z - cart.mesh.position.z;
         const dist = Math.hypot(dx, dz);
 
-        if (dist < 0.25) {
-            cart.mesh.position.copy(target);
-            cart.targetIdx += 1;
+        if (dist < 0.15) {
+            cart.stepIdx += 1;
         } else {
-            cart.mesh.position.x += (dx / dist) * cart.speed * dt;
-            cart.mesh.position.z += (dz / dist) * cart.speed * dt;
+            const move = Math.min(dist, cart.speed * dt);
+            cart.mesh.position.x += (dx / dist) * move;
+            cart.mesh.position.z += (dz / dist) * move;
             cart.mesh.rotation.y = Math.atan2(dx, dz);
+
+            // Анимация вращения колёс и шага ног лошади
+            const { leftWheel, rightWheel, legs } = cart.mesh.userData;
+            leftWheel.rotation.x += move * 4.5;
+            rightWheel.rotation.x += move * 4.5;
+
+            cart.gaitPhase += dt * 14;
+            const swing = Math.sin(cart.gaitPhase) * 0.42;
+            legs[0].rotation.x = swing;
+            legs[1].rotation.x = swing;
+            legs[2].rotation.x = -swing;
+            legs[3].rotation.x = -swing;
         }
     }
 }
