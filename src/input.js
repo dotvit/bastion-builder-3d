@@ -199,8 +199,8 @@ export function initInputEvents() {
             state.buildingsList.push(buildingObj);
             updateResourceUI();
 
-            for (let x = gx; x < gx + currentTool.w; x++) {
-                for (let z = gz; z < gz + currentTool.h; z++) {
+            for (let x = gx; x < gx + state.currentTool.w; x++) {
+                for (let z = gz; z < gz + state.currentTool.h; z++) {
                     state.gridData[x][z] = buildingObj;
                 }
             }
