@@ -13,16 +13,17 @@ const resources = {
 };
 
 const BUILDING_CONFIG = {
-    road:    { cost: { gold: 5, wood: 0, stone: 0 },   income: {} },
-    house:   { cost: { gold: 20, wood: 15, stone: 0 }, income: { gold: 2 } },
-    sawmill: { cost: { gold: 30, wood: 10, stone: 0 }, income: { wood: 3 }, reqResource: 'forest' },
-    quarry:  { cost: { gold: 40, wood: 30, stone: 0 }, income: { stone: 2 }, reqResource: 'rock' },
-    hall:    { cost: { gold: 100, wood: 50, stone: 25 }, income: { gold: 5 } }
+    road:    { name: 'Дорога',      cost: { gold: 5, wood: 0, stone: 0 },    income: {} },
+    house:   { name: 'Жилой дом',   cost: { gold: 20, wood: 15, stone: 0 },  income: { gold: 2 } },
+    sawmill: { name: 'Лесопилка',   cost: { gold: 30, wood: 10, stone: 0 },  income: { wood: 3 }, reqResource: 'forest' },
+    quarry:  { name: 'Каменоломня', cost: { gold: 40, wood: 30, stone: 0 },  income: { stone: 2 }, reqResource: 'rock' },
+    hall:    { name: 'Ратуша',      cost: { gold: 100, wood: 50, stone: 25 }, income: { gold: 5 } }
 };
 
 const gridData = Array.from({ length: MAX_GRID }, () => Array(MAX_GRID).fill(null));
 const buildingsList = [];
 let currentTool = { type: 'select', w: 1, h: 1 };
+let selectedBuilding = null;
 
 function updateResourceUI() {
     document.getElementById('res-gold').innerText = Math.floor(resources.gold);
@@ -31,7 +32,7 @@ function updateResourceUI() {
 }
 updateResourceUI();
 
-// --- ИНИЦИАЛИЗАЦИЯ СЦЕНЫ ---
+// --- ИНИЦИАЛИЗАЦИЯ СЦЕНЫ И КАМЕРЫ ---
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87ceeb);
 scene.fog = new THREE.Fog(0x87ceeb, 40, 120);
@@ -44,15 +45,12 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
 
-// Камера: без инерции и с фиксированным углом наклона к земле
+// Камера без инерции и с фиксированным изометрическим углом наклона
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = false; // Отключаем инерцию (плавное доезжание)
-
-// Фиксируем угол наклона относительно земли (примерно 45-50 градусов, как в изометрии)
-const FIXED_POLAR_ANGLE = Math.PI / 3.2; 
+controls.enableDamping = false;
+const FIXED_POLAR_ANGLE = Math.PI / 3.2;
 controls.minPolarAngle = FIXED_POLAR_ANGLE;
 controls.maxPolarAngle = FIXED_POLAR_ANGLE;
-
 controls.minDistance = 12;
 controls.maxDistance = 75;
 controls.mouseButtons = {
@@ -60,7 +58,6 @@ controls.mouseButtons = {
     MIDDLE: THREE.MOUSE.DOLLY,
     RIGHT: THREE.MOUSE.ROTATE
 };
-
 
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -76,9 +73,10 @@ scene.add(dirLight);
 // --- СОЗДАНИЕ ЗЕМЛИ И СЕТКИ ---
 const totalWorldSize = MAX_GRID * CELL_SIZE;
 
-const groundGeo = new THREE.PlaneGeometry(totalWorldSize, totalWorldSize);
-const groundMat = new THREE.MeshLambertMaterial({ color: 0x7cb342 });
-const ground = new THREE.Mesh(groundGeo, groundMat);
+const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(totalWorldSize, totalWorldSize),
+    new THREE.MeshLambertMaterial({ color: 0x7cb342 })
+);
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
@@ -92,7 +90,7 @@ function updateUnlockedBorder() {
     if (borderLine) scene.remove(borderLine);
     const size = unlockedRadius * 2 * CELL_SIZE;
     const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(size, 0.2, size));
-    const mat = new THREE.LineBasicMaterial({ color: 0xffeb3b, linewidth: 2 });
+    const mat = new THREE.LineBasicMaterial({ color: 0xffeb3b });
     borderLine = new THREE.LineSegments(geo, mat);
     borderLine.position.y = 0.1;
     scene.add(borderLine);
@@ -140,14 +138,11 @@ function createResourceMesh(resType) {
 }
 
 function generateMapResources() {
-    // Предустановленные кластеры (центр карты —)
     const clusters = [
-        // В стартовой зоне 20x20 (индексы 10..29)
         { type: 'forest', cells: [[12, 12], [13, 12], [12, 13], [13, 13]] },
         { type: 'forest', cells: [[26, 25], [27, 25], [26, 26], [27, 26]] },
         { type: 'rock',   cells: [[13, 25], [14, 25], [13, 26]] },
         { type: 'rock',   cells: [[25, 13], [26, 13]] },
-        // В расширенных зонах (индексы 2..9 и 30..37)
         { type: 'forest', cells: [[5, 18], [6, 18], [5, 19], [6, 19], [7, 19]] },
         { type: 'rock',   cells: [[33, 20], [34, 20], [33, 21], [34, 21]] },
         { type: 'rock',   cells: [[19, 5], [20, 5], [21, 5], [20, 6]] },
@@ -167,6 +162,98 @@ function generateMapResources() {
     });
 }
 generateMapResources();
+// --- РАМКА ВЫДЕЛЕНИЯ И КАРТОЧКА ПРОКАЧКИ ---
+let selectionBox = null;
+
+function getUpgradeCost(building) {
+    const base = BUILDING_CONFIG[building.type].cost;
+    const factor = Math.pow(1.15, building.level - 1);
+    return {
+        gold: Math.ceil(base.gold * factor),
+        wood: Math.ceil(base.wood * factor),
+        stone: Math.ceil(base.stone * factor)
+    };
+}
+
+function formatCostText(cost) {
+    const parts = [];
+    if (cost.gold > 0) parts.push(`${cost.gold}🪙`);
+    if (cost.wood > 0) parts.push(`${cost.wood}🪵`);
+    if (cost.stone > 0) parts.push(`${cost.stone}🪨`);
+    return parts.join(' ');
+}
+
+function closeUpgradePanel() {
+    selectedBuilding = null;
+    document.getElementById('upgrade-panel').classList.add('hidden');
+    if (selectionBox) {
+        scene.remove(selectionBox);
+        selectionBox = null;
+    }
+}
+
+function openUpgradePanel(building) {
+    selectedBuilding = building;
+    const cfg = BUILDING_CONFIG[building.type];
+    const panel = document.getElementById('upgrade-panel');
+    panel.classList.remove('hidden');
+
+    if (selectionBox) scene.remove(selectionBox);
+    const boxW = building.w * CELL_SIZE;
+    const boxD = building.h * CELL_SIZE;
+    const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(boxW, 0.3, boxD));
+    selectionBox = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x00e5ff }));
+    const worldPos = gridToWorld(building.gx, building.gz, building.w, building.h);
+    selectionBox.position.set(worldPos.x, 0.15, worldPos.z);
+    scene.add(selectionBox);
+
+    const tier = Math.floor((building.level - 1) / 10) + 1;
+    document.getElementById('upg-title').innerText = cfg.name;
+    document.getElementById('upg-level').innerText = building.level;
+    document.getElementById('upg-tier').innerText = `Эпоха ${tier}`;
+
+    const curMult = 1 + (building.level - 1) * 0.25;
+    const nextMult = 1 + building.level * 0.25;
+    const statEl = document.getElementById('upg-stat');
+    const nextEl = document.getElementById('upg-next');
+
+    if (cfg.income.gold) {
+        statEl.innerText = `Доход: +${(cfg.income.gold * curMult).toFixed(1)} 🪙/сек`;
+        nextEl.innerText = `После апгрейда: +${(cfg.income.gold * nextMult).toFixed(1)} 🪙/сек`;
+    } else if (cfg.income.wood) {
+        statEl.innerText = `Добыча: +${(cfg.income.wood * curMult).toFixed(1)} 🪵/сек`;
+        nextEl.innerText = `После апгрейда: +${(cfg.income.wood * nextMult).toFixed(1)} 🪵/сек`;
+    } else if (cfg.income.stone) {
+        statEl.innerText = `Добыча: +${(cfg.income.stone * curMult).toFixed(1)} 🪨/сек`;
+        nextEl.innerText = `После апгрейда: +${(cfg.income.stone * nextMult).toFixed(1)} 🪨/сек`;
+    } else {
+        statEl.innerText = 'Инфраструктура города';
+        nextEl.innerText = `Прочность: +${building.level * 25}%`;
+    }
+
+    const upgCost = getUpgradeCost(building);
+    const upgBtn = document.getElementById('btn-upgrade');
+    upgBtn.innerText = `Улучшить (${formatCostText(upgCost)})`;
+    upgBtn.disabled = !hasEnoughResources(upgCost);
+}
+
+function applyBuildingVisualTier(building) {
+    const tier = Math.floor((building.level - 1) / 10);
+    const scaleBoost = 1 + Math.min(tier * 0.06, 0.35);
+    building.mesh.scale.set(scaleBoost, scaleBoost, scaleBoost);
+
+    const tierColors = [null, 0x90caf9, 0xce93d8, 0xffcc80, 0xfff59d];
+    const tint = tierColors[Math.min(tier, tierColors.length - 1)];
+    if (tint) {
+        building.mesh.traverse(child => {
+            if (child.isMesh && child.material) {
+                child.material.emissive = new THREE.Color(tint);
+                child.material.emissiveIntensity = 0.15;
+            }
+        });
+    }
+}
+
 // --- КУРСОР ПРЕДПРОСМОТРА ---
 const previewMat = new THREE.MeshBasicMaterial({ color: 0x00ff00, transparent: true, opacity: 0.5 });
 const previewMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), previewMat);
@@ -178,6 +265,7 @@ function updatePreviewGeometry() {
         previewMesh.visible = false;
         return;
     }
+    closeUpgradePanel();
     previewMesh.geometry.dispose();
     const width = currentTool.w * CELL_SIZE;
     const depth = currentTool.h * CELL_SIZE;
@@ -210,9 +298,7 @@ function hasAdjacentResource(gx, gz, w, h, resType) {
         for (let z = gz - 1; z <= gz + h; z++) {
             if (x >= 0 && x < MAX_GRID && z >= 0 && z < MAX_GRID) {
                 const cell = gridData[x][z];
-                if (cell && cell.isResource && cell.type === resType) {
-                    return true;
-                }
+                if (cell && cell.isResource && cell.type === resType) return true;
             }
         }
     }
@@ -238,10 +324,7 @@ function canBuild(gx, gz, w, h, type) {
             if (gridData[x][z] !== null) return false;
         }
     }
-
-    if (cfg.reqResource && !hasAdjacentResource(gx, gz, w, h, cfg.reqResource)) {
-        return false;
-    }
+    if (cfg.reqResource && !hasAdjacentResource(gx, gz, w, h, cfg.reqResource)) return false;
     return true;
 }
 
@@ -363,24 +446,39 @@ window.addEventListener('pointerdown', (e) => {
 });
 
 window.addEventListener('pointerup', (e) => {
-    if (e.target.tagName === 'BUTTON') return;
+    if (e.target.closest('#ui-top, #ui-bottom, #upgrade-panel')) return;
 
     const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
     if (dist > 5) return;
 
     if (e.button === 2) {
         if (currentTool.type !== 'select') resetToSelectTool();
+        else closeUpgradePanel();
         return;
     }
 
-    if (e.button !== 0 || !hoverGridPos || currentTool.type === 'select') return;
-
+    if (e.button !== 0 || !hoverGridPos) return;
     const { gx, gz } = hoverGridPos;
 
+    // Режим выбора здания для прокачки
+    if (currentTool.type === 'select') {
+        if (gx >= 0 && gx < MAX_GRID && gz >= 0 && gz < MAX_GRID) {
+            const target = gridData[gx][gz];
+            if (target && !target.isResource) {
+                openUpgradePanel(target);
+            } else {
+                closeUpgradePanel();
+            }
+        }
+        return;
+    }
+
+    // Режим сноса
     if (currentTool.type === 'delete') {
         if (gx >= 0 && gx < MAX_GRID && gz >= 0 && gz < MAX_GRID) {
             const target = gridData[gx][gz];
             if (target && !target.isResource) {
+                if (selectedBuilding === target) closeUpgradePanel();
                 scene.remove(target.mesh);
                 const idx = buildingsList.indexOf(target);
                 if (idx > -1) buildingsList.splice(idx, 1);
@@ -401,6 +499,7 @@ window.addEventListener('pointerup', (e) => {
         return;
     }
 
+    // Режим строительства
     if (canBuild(gx, gz, currentTool.w, currentTool.h, currentTool.type)) {
         const cfg = BUILDING_CONFIG[currentTool.type];
         resources.gold -= cfg.cost.gold;
@@ -431,7 +530,24 @@ window.addEventListener('pointerup', (e) => {
     }
 });
 
-// --- УПРАВЛЕНИЕ ИНТЕРФЕЙСОМ И РАСШИРЕНИЕ ---
+// --- КНОПКИ КАРТОЧКИ ПРОКАЧКИ И ПАНЕЛЕЙ ---
+document.getElementById('btn-close-upg').addEventListener('click', closeUpgradePanel);
+
+document.getElementById('btn-upgrade').addEventListener('click', () => {
+    if (!selectedBuilding) return;
+    const cost = getUpgradeCost(selectedBuilding);
+    if (!hasEnoughResources(cost)) return;
+
+    resources.gold -= cost.gold;
+    resources.wood -= cost.wood;
+    resources.stone -= cost.stone;
+    updateResourceUI();
+
+    selectedBuilding.level += 1;
+    applyBuildingVisualTier(selectedBuilding);
+    openUpgradePanel(selectedBuilding);
+});
+
 document.querySelectorAll('.build-btn').forEach(btn => {
     btn.addEventListener('click', () => {
         if (btn.classList.contains('active') && btn.dataset.type !== 'select') {
@@ -474,7 +590,13 @@ setInterval(() => {
         if (inc.wood) { resources.wood += inc.wood * mult; changed = true; }
         if (inc.stone) { resources.stone += inc.stone * mult; changed = true; }
     });
-    if (changed) updateResourceUI();
+    if (changed) {
+        updateResourceUI();
+        if (selectedBuilding) {
+            const upgCost = getUpgradeCost(selectedBuilding);
+            document.getElementById('btn-upgrade').disabled = !hasEnoughResources(upgCost);
+        }
+    }
 }, 1000);
 
 window.addEventListener('resize', () => {
