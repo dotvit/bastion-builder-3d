@@ -1,0 +1,25 @@
+name: Проверка JavaScript кода
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Скачивание кода из репозитория
+        uses: actions/checkout@v4
+
+      - name: Установка Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Установка ESLint
+        run: npm install eslint@8.57.0
+
+      - name: Проверка файла game.js
+        run: npx eslint game.js
