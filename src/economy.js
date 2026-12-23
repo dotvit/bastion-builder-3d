@@ -1,4 +1,4 @@
-import { BUILDING_CONFIG, RECRUIT_GOLD_COST } from './config.js';
+import { BUILDING_CONFIG, RECRUIT_GOLD_COST, ARCHER_GOLD_COST } from './config.js';
 import { state } from './state.js';
 import { spawnResourceCart } from './transport.js';
 
@@ -41,9 +41,6 @@ export function recalculatePopulation() {
     if (state.resources.civilians > state.resources.maxHousing) {
         state.resources.civilians = state.resources.maxHousing;
     }
-    if (state.resources.soldiers > state.resources.maxArmyQuota) {
-        state.resources.soldiers = state.resources.maxArmyQuota;
-    }
 
     let remCivilians = state.resources.civilians;
     state.buildingsList.forEach(b => {
@@ -74,13 +71,28 @@ export function recalculatePopulation() {
 
 export function recruitSoldier() {
     recalculatePopulation();
-    if (state.resources.soldiers >= state.resources.maxArmyQuota) return false;
+    const totalArmy = state.resources.soldiers + (state.resources.archers || 0);
+    if (totalArmy >= state.resources.maxArmyQuota) return false;
     if (state.resources.freeCivilians < 1) return false;
     if (state.resources.gold < RECRUIT_GOLD_COST) return false;
 
     state.resources.gold -= RECRUIT_GOLD_COST;
     state.resources.civilians -= 1;
     state.resources.soldiers += 1;
+    recalculatePopulation();
+    return true;
+}
+
+export function recruitArcher() {
+    recalculatePopulation();
+    const totalArmy = state.resources.soldiers + (state.resources.archers || 0);
+    if (totalArmy >= state.resources.maxArmyQuota) return false;
+    if (state.resources.freeCivilians < 1) return false;
+    if (state.resources.gold < ARCHER_GOLD_COST) return false;
+
+    state.resources.gold -= ARCHER_GOLD_COST;
+    state.resources.civilians -= 1;
+    state.resources.archers = (state.resources.archers || 0) + 1;
     recalculatePopulation();
     return true;
 }
@@ -101,7 +113,6 @@ export function tickEconomy() {
         const eff = reqW > 0 ? ((b.assignedWorkers || 0) / reqW) : 1;
         if (eff <= 0) return;
 
-        // Ратуша сама является главным складом, её доход зачисляется сразу
         if (b.type === 'hall') {
             if (inc.gold) {
                 state.resources.gold += inc.gold * mult;
@@ -110,7 +121,6 @@ export function tickEconomy() {
             return;
         }
 
-        // Остальные здания копят партию и отправляют повозку по дороге в Ратушу
         let resType = null;
         let produced = 0;
 
