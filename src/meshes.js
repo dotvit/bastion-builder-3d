@@ -3,7 +3,6 @@ import { CELL_SIZE } from './config.js';
 import { state, gridToWorld } from './state.js';
 import { scene } from './scene.js';
 
-// Кэш общих материалов (убирает микрофризы при строительстве)
 const MAT = {
     trunk:      new THREE.MeshLambertMaterial({ color: 0x5d4037 }),
     crown:      new THREE.MeshLambertMaterial({ color: 0x2e7d32 }),
@@ -21,8 +20,58 @@ const MAT = {
     quarryB:    new THREE.MeshLambertMaterial({ color: 0x90a4ae }),
     quarryC:    new THREE.MeshLambertMaterial({ color: 0xffb300 }),
     hallB:      new THREE.MeshLambertMaterial({ color: 0xffe082 }),
-    hallT:      new THREE.MeshLambertMaterial({ color: 0x1e88e5 })
+    hallT:      new THREE.MeshLambertMaterial({ color: 0x1e88e5 }),
+    windowOff:  new THREE.MeshBasicMaterial({ color: 0x37474f }),
+    windowOn:   new THREE.MeshBasicMaterial({ color: 0xffeb3b })
 };
+
+export function setCityWindowsLit(isNight) {
+    const winMat = isNight ? MAT.windowOn : MAT.windowOff;
+    state.buildingsList.forEach(b => {
+        if (b.isBroken) return;
+        b.mesh.traverse(child => {
+            if (child.userData && child.userData.isWindow) {
+                child.material = winMat;
+            }
+        });
+    });
+}
+
+// Создание компактной 3D-полоски здоровья (HP-бара)
+export function createHealthBar(width = 1.6, yOffset = 2.5) {
+    const group = new THREE.Group();
+    group.position.y = yOffset;
+
+    const bg = new THREE.Mesh(
+        new THREE.PlaneGeometry(width, 0.22),
+        new THREE.MeshBasicMaterial({ color: 0x212121, side: THREE.DoubleSide })
+    );
+
+    const fillGeo = new THREE.PlaneGeometry(width - 0.06, 0.14);
+    fillGeo.translate((width - 0.06) / 2, 0, 0);
+    const fill = new THREE.Mesh(
+        fillGeo,
+        new THREE.MeshBasicMaterial({ color: 0x00e676, side: THREE.DoubleSide })
+    );
+    fill.position.set(-(width - 0.06) / 2, 0, 0.01);
+
+    group.add(bg, fill);
+    group.userData = { fill, maxWidth: width - 0.06 };
+    return group;
+}
+
+export function updateHealthBar(hpBar, ratio, camera) {
+    if (!hpBar) return;
+    const clamped = Math.max(0, Math.min(1, ratio));
+    const { fill } = hpBar.userData;
+    fill.scale.x = Math.max(0.001, clamped);
+
+    if (clamped > 0.5) fill.material.color.setHex(0x00e676);
+    else if (clamped > 0.25) fill.material.color.setHex(0xffca28);
+    else fill.material.color.setHex(0xff1744);
+
+    if (camera) hpBar.quaternion.copy(camera.quaternion);
+}
 
 export function createResourceMesh(resType) {
     const group = new THREE.Group();
@@ -109,7 +158,11 @@ export function createBuildingMesh(type, w, h) {
         roof.position.y = 2.75;
         roof.rotation.y = Math.PI / 4;
         roof.castShadow = true;
-        group.add(walls, roof);
+
+        const win = new THREE.Mesh(new THREE.BoxGeometry(width * 0.35, 0.6, depth + 0.06), MAT.windowOff);
+        win.position.y = 1.1;
+        win.userData.isWindow = true;
+        group.add(walls, roof, win);
     } else if (type === 'sawmill') {
         const base = new THREE.Mesh(new THREE.BoxGeometry(width, 1.4, depth), MAT.sawmillB);
         base.position.y = 0.7;
@@ -131,7 +184,11 @@ export function createBuildingMesh(type, w, h) {
         const tower = new THREE.Mesh(new THREE.BoxGeometry(width * 0.4, 3, depth * 0.4), MAT.hallT);
         tower.position.y = 4.5;
         tower.castShadow = true;
-        group.add(base, tower);
+
+        const win = new THREE.Mesh(new THREE.BoxGeometry(width + 0.06, 0.9, depth * 0.5), MAT.windowOff);
+        win.position.y = 1.9;
+        win.userData.isWindow = true;
+        group.add(base, tower, win);
     }
     return group;
 }
@@ -145,7 +202,7 @@ export function applyBuildingVisualTier(building) {
     const tint = tierColors[Math.min(tier, tierColors.length - 1)];
     if (tint) {
         building.mesh.traverse(child => {
-            if (child.isMesh && child.material) {
+            if (child.isMesh && child.material && !child.userData.isWindow) {
                 const matClone = child.material.clone();
                 matClone.emissive = new THREE.Color(tint);
                 matClone.emissiveIntensity = 0.15;
