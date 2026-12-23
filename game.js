@@ -7,20 +7,29 @@ const CELL_SIZE = 2;
 let unlockedRadius = 10;
 
 const resources = {
-    gold: 200,
-    wood: 150,
-    stone: 50,
-    population: 0,
-    maxPopulation: 0,
-    freeWorkers: 0
+    gold: 250,
+    wood: 200,
+    stone: 100,
+    civilians: 0,
+    maxHousing: 0,
+    freeCivilians: 0,
+    soldiers: 0,
+    maxArmyQuota: 0,
+    freeSoldiers: 0
 };
 
+let autoRecruitEnabled = false;
+const RECRUIT_GOLD_COST = 15;
+
 const BUILDING_CONFIG = {
-    road:    { name: 'Дорога',      cost: { gold: 5, wood: 0, stone: 0 },    income: {} },
-    hall:    { name: 'Ратуша',      cost: { gold: 100, wood: 50, stone: 25 }, income: { gold: 5 }, baseHousing: 4, housingPerLvl: 2 },
-    house:   { name: 'Жилой дом',   cost: { gold: 20, wood: 15, stone: 0 },  income: { gold: 2 }, baseHousing: 4, housingPerLvl: 2 },
-    sawmill: { name: 'Лесопилка',   cost: { gold: 30, wood: 10, stone: 0 },  income: { wood: 3 }, reqResource: 'forest', baseWorkers: 2, workersPerLvl: 1 },
-    quarry:  { name: 'Каменоломня', cost: { gold: 40, wood: 30, stone: 0 },  income: { stone: 2 }, reqResource: 'rock',   baseWorkers: 2, workersPerLvl: 1 }
+    road:     { name: 'Дорога',      cost: { gold: 5, wood: 0, stone: 0 },    income: {}, baseHp: 50 },
+    hall:     { name: 'Ратуша',      cost: { gold: 100, wood: 50, stone: 25 }, income: { gold: 5 }, baseHousing: 4, housingPerLvl: 2, baseHp: 1000 },
+    house:    { name: 'Жилой дом',   cost: { gold: 20, wood: 15, stone: 0 },  income: { gold: 2 }, baseHousing: 4, housingPerLvl: 2, baseHp: 200 },
+    sawmill:  { name: 'Лесопилка',   cost: { gold: 30, wood: 10, stone: 0 },  income: { wood: 3 }, reqResource: 'forest', baseWorkers: 2, workersPerLvl: 1, baseHp: 250 },
+    quarry:   { name: 'Каменоломня', cost: { gold: 40, wood: 30, stone: 0 },  income: { stone: 2 }, reqResource: 'rock', baseWorkers: 2, workersPerLvl: 1, baseHp: 300 },
+    barracks: { name: 'Казарма',     cost: { gold: 50, wood: 40, stone: 20 }, income: {}, baseQuota: 5, quotaPerLvl: 3, baseHp: 500 },
+    wall:     { name: 'Стена',       cost: { gold: 0, wood: 10, stone: 15 },  income: {}, baseHp: 600 },
+    tower:    { name: 'Башня',       cost: { gold: 40, wood: 20, stone: 30 }, income: {}, baseGarrison: 1, garrisonStepLvl: 5, baseDamage: 15, baseRange: 10, baseHp: 400 }
 };
 
 const gridData = Array.from({ length: MAX_GRID }, () => Array(MAX_GRID).fill(null));
@@ -30,38 +39,74 @@ let selectedBuilding = null;
 
 function getBuildingHousing(b) {
     const cfg = BUILDING_CONFIG[b.type];
-    if (!cfg.baseHousing) return 0;
-    return cfg.baseHousing + (b.level - 1) * cfg.housingPerLvl;
+    return cfg.baseHousing ? cfg.baseHousing + (b.level - 1) * cfg.housingPerLvl : 0;
 }
 
 function getBuildingRequiredWorkers(b) {
     const cfg = BUILDING_CONFIG[b.type];
-    if (!cfg.baseWorkers) return 0;
-    return cfg.baseWorkers + (b.level - 1) * cfg.workersPerLvl;
+    return cfg.baseWorkers ? cfg.baseWorkers + (b.level - 1) * cfg.workersPerLvl : 0;
+}
+
+function getBuildingQuota(b) {
+    const cfg = BUILDING_CONFIG[b.type];
+    return cfg.baseQuota ? cfg.baseQuota + (b.level - 1) * cfg.quotaPerLvl : 0;
+}
+
+function getTowerRequiredGarrison(b) {
+    const cfg = BUILDING_CONFIG[b.type];
+    return cfg.baseGarrison ? cfg.baseGarrison + Math.floor((b.level - 1) / cfg.garrisonStepLvl) : 0;
+}
+
+function getBuildingMaxHp(b) {
+    const cfg = BUILDING_CONFIG[b.type];
+    const mult = b.type === 'wall' ? (1 + (b.level - 1) * 0.35) : (1 + (b.level - 1) * 0.25);
+    return Math.round(cfg.baseHp * mult);
 }
 
 function recalculatePopulation() {
     let totalHousing = 0;
+    let totalQuota = 0;
+
     buildingsList.forEach(b => {
         totalHousing += getBuildingHousing(b);
+        totalQuota += getBuildingQuota(b);
     });
-    resources.maxPopulation = totalHousing;
-    if (resources.population > resources.maxPopulation) {
-        resources.population = resources.maxPopulation;
+
+    resources.maxHousing = totalHousing;
+    resources.maxArmyQuota = totalQuota;
+
+    if (resources.civilians > resources.maxHousing) {
+        resources.civilians = resources.maxHousing;
+    }
+    if (resources.soldiers > resources.maxArmyQuota) {
+        resources.soldiers = resources.maxArmyQuota;
     }
 
-    let remainingPeople = resources.population;
+    let remCivilians = resources.civilians;
     buildingsList.forEach(b => {
         const needed = getBuildingRequiredWorkers(b);
         if (needed > 0) {
-            const assigned = Math.min(remainingPeople, needed);
+            const assigned = Math.min(remCivilians, needed);
             b.assignedWorkers = assigned;
-            remainingPeople -= assigned;
+            remCivilians -= assigned;
         } else {
             b.assignedWorkers = 0;
         }
     });
-    resources.freeWorkers = remainingPeople;
+    resources.freeCivilians = remCivilians;
+
+    let remSoldiers = resources.soldiers;
+    buildingsList.forEach(b => {
+        const needed = getTowerRequiredGarrison(b);
+        if (needed > 0) {
+            const assigned = Math.min(remSoldiers, needed);
+            b.assignedSoldiers = assigned;
+            remSoldiers -= assigned;
+        } else {
+            b.assignedSoldiers = 0;
+        }
+    });
+    resources.freeSoldiers = remSoldiers;
 }
 
 function updateResourceUI() {
@@ -69,11 +114,29 @@ function updateResourceUI() {
     document.getElementById('res-gold').innerText = Math.floor(resources.gold);
     document.getElementById('res-wood').innerText = Math.floor(resources.wood);
     document.getElementById('res-stone').innerText = Math.floor(resources.stone);
-    document.getElementById('res-free-pop').innerText = resources.freeWorkers;
-    document.getElementById('res-pop').innerText = resources.population;
-    document.getElementById('res-max-pop').innerText = resources.maxPopulation;
+
+    document.getElementById('res-free-pop').innerText = resources.freeCivilians;
+    document.getElementById('res-pop').innerText = resources.civilians;
+    document.getElementById('res-max-pop').innerText = resources.maxHousing;
+
+    document.getElementById('res-free-soldiers').innerText = resources.freeSoldiers;
+    document.getElementById('res-soldiers').innerText = resources.soldiers;
+    document.getElementById('res-max-soldiers').innerText = resources.maxArmyQuota;
 }
 updateResourceUI();
+
+function recruitSoldier() {
+    recalculatePopulation();
+    if (resources.soldiers >= resources.maxArmyQuota) return false;
+    if (resources.freeCivilians < 1) return false;
+    if (resources.gold < RECRUIT_GOLD_COST) return false;
+
+    resources.gold -= RECRUIT_GOLD_COST;
+    resources.civilians -= 1;
+    resources.soldiers += 1;
+    updateResourceUI();
+    return true;
+}
 
 // --- ИНИЦИАЛИЗАЦИЯ СЦЕНЫ И КАМЕРЫ ---
 const scene = new THREE.Scene();
@@ -111,7 +174,6 @@ dirLight.position.set(30, 50, 20);
 dirLight.castShadow = true;
 dirLight.shadow.mapSize.set(2048, 2048);
 scene.add(dirLight);
-
 // --- СОЗДАНИЕ ЗЕМЛИ И СЕТКИ ---
 const totalWorldSize = MAX_GRID * CELL_SIZE;
 
@@ -204,6 +266,7 @@ function generateMapResources() {
     });
 }
 generateMapResources();
+
 // --- РАМКА ВЫДЕЛЕНИЯ И КАРТОЧКА ПРОКАЧКИ ---
 let selectionBox = null;
 
@@ -234,6 +297,15 @@ function closeUpgradePanel() {
     }
 }
 
+function updateRecruitButtonState() {
+    const btn = document.getElementById('btn-recruit');
+    if (!btn) return;
+    const canRecruit = resources.soldiers < resources.maxArmyQuota &&
+                       resources.freeCivilians >= 1 &&
+                       resources.gold >= RECRUIT_GOLD_COST;
+    btn.disabled = !canRecruit;
+}
+
 function openUpgradePanel(building) {
     selectedBuilding = building;
     recalculatePopulation();
@@ -258,11 +330,42 @@ function openUpgradePanel(building) {
     const workersEl = document.getElementById('upg-workers');
     const statEl = document.getElementById('upg-stat');
     const nextEl = document.getElementById('upg-next');
+    const barracksBox = document.getElementById('barracks-controls');
+
+    barracksBox.classList.toggle('hidden', building.type !== 'barracks');
 
     const curMult = 1 + (building.level - 1) * 0.25;
     const nextMult = 1 + building.level * 0.25;
 
-    if (cfg.baseHousing) {
+    if (building.type === 'barracks') {
+        const curQ = getBuildingQuota(building);
+        const nextQ = curQ + cfg.quotaPerLvl;
+        workersEl.innerText = `Квоты армии: +${curQ} бойцов`;
+        workersEl.style.color = '#1565c0';
+        statEl.innerText = `Общий лимит армии: ${resources.soldiers} / ${resources.maxArmyQuota}`;
+        nextEl.innerText = `После апгрейда: +${nextQ} квот`;
+        document.getElementById('chk-auto-recruit').checked = autoRecruitEnabled;
+        updateRecruitButtonState();
+    } else if (building.type === 'tower') {
+        const reqS = getTowerRequiredGarrison(building);
+        const curS = building.assignedSoldiers || 0;
+        const eff = reqS > 0 ? (curS / reqS) : 1;
+        workersEl.innerText = curS < reqS
+            ? `⚠️ Гарнизон: ${curS}/${reqS} воинов (нужны бойцы!)`
+            : `⚔️ Гарнизон: ${curS}/${reqS} воинов`;
+        workersEl.style.color = curS < reqS ? '#d32f2f' : '#2e7d32';
+        const curDmg = (cfg.baseDamage * curMult * eff).toFixed(1);
+        const nextDmg = (cfg.baseDamage * nextMult).toFixed(1);
+        statEl.innerText = `Урон: ${curDmg} | Дальность: ${(cfg.baseRange + building.level * 0.2).toFixed(1)}`;
+        nextEl.innerText = `Макс. урон на след. ур: ${nextDmg}`;
+    } else if (building.type === 'wall') {
+        workersEl.innerText = 'Фортификация (без персонала)';
+        workersEl.style.color = '#555';
+        const curHp = getBuildingMaxHp(building);
+        const nextHp = Math.round(cfg.baseHp * (1 + building.level * 0.35));
+        statEl.innerText = `Прочность стены: ${curHp} HP`;
+        nextEl.innerText = `После апгрейда: ${nextHp} HP`;
+    } else if (cfg.baseHousing) {
         const curCap = getBuildingHousing(building);
         const nextCap = curCap + cfg.housingPerLvl;
         workersEl.innerText = `Жилых мест: ${curCap} чел. (след. ур: ${nextCap})`;
@@ -289,7 +392,7 @@ function openUpgradePanel(building) {
         workersEl.innerText = 'Рабочие не требуются';
         workersEl.style.color = '#555';
         statEl.innerText = 'Инфраструктура города';
-        nextEl.innerText = `Прочность: +${building.level * 25}%`;
+        nextEl.innerText = `Прочность: ${getBuildingMaxHp(building)} HP`;
     }
 
     const upgCost = getUpgradeCost(building);
@@ -297,7 +400,6 @@ function openUpgradePanel(building) {
     upgBtn.innerText = `Улучшить (${formatCostText(upgCost)})`;
     upgBtn.disabled = !hasEnoughResources(upgCost);
 }
-
 function applyBuildingVisualTier(building) {
     const tier = Math.floor((building.level - 1) / 10);
     const scaleBoost = 1 + Math.min(tier * 0.06, 0.35);
@@ -330,7 +432,10 @@ function updatePreviewGeometry() {
     previewMesh.geometry.dispose();
     const width = currentTool.w * CELL_SIZE;
     const depth = currentTool.h * CELL_SIZE;
-    const height = currentTool.type === 'road' ? 0.2 : (currentTool.w * 1.5);
+    let height = currentTool.w * 1.5;
+    if (currentTool.type === 'road') height = 0.2;
+    if (currentTool.type === 'wall') height = 1.8;
+    if (currentTool.type === 'tower') height = 3.5;
     previewMesh.geometry = new THREE.BoxGeometry(width - 0.1, height, depth - 0.1);
 }
 
@@ -402,7 +507,46 @@ function createBuildingMesh(type, w, h) {
         return mesh;
     }
 
-    if (type === 'house') {
+    if (type === 'wall') {
+        const wall = new THREE.Mesh(
+            new THREE.BoxGeometry(w * CELL_SIZE - 0.05, 1.8, h * CELL_SIZE - 0.05),
+            new THREE.MeshLambertMaterial({ color: 0x9e9e9e })
+        );
+        wall.position.y = 0.9;
+        wall.castShadow = true;
+        wall.receiveShadow = true;
+        group.add(wall);
+    } else if (type === 'tower') {
+        const base = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.65, 0.85, 3.2, 8),
+            new THREE.MeshLambertMaterial({ color: 0x78909c })
+        );
+        base.position.y = 1.6;
+        base.castShadow = true;
+
+        const top = new THREE.Mesh(
+            new THREE.ConeGeometry(0.95, 1.2, 8),
+            new THREE.MeshLambertMaterial({ color: 0xc62828 })
+        );
+        top.position.y = 3.8;
+        top.castShadow = true;
+        group.add(base, top);
+    } else if (type === 'barracks') {
+        const base = new THREE.Mesh(
+            new THREE.BoxGeometry(width, 1.8, depth),
+            new THREE.MeshLambertMaterial({ color: 0xb71c1c })
+        );
+        base.position.y = 0.9;
+        base.castShadow = true;
+
+        const roof = new THREE.Mesh(
+            new THREE.BoxGeometry(width * 1.05, 0.5, depth * 1.05),
+            new THREE.MeshLambertMaterial({ color: 0x455a64 })
+        );
+        roof.position.y = 2.05;
+        roof.castShadow = true;
+        group.add(base, roof);
+    } else if (type === 'house') {
         const walls = new THREE.Mesh(
             new THREE.BoxGeometry(width, 2, depth),
             new THREE.MeshLambertMaterial({ color: 0xfff3e0 })
@@ -483,7 +627,10 @@ window.addEventListener('pointermove', (e) => {
         }
 
         const worldPos = gridToWorld(gx, gz, currentTool.w, currentTool.h);
-        const height = currentTool.type === 'road' ? 0.2 : (currentTool.w * 1.5);
+        let height = currentTool.w * 1.5;
+        if (currentTool.type === 'road') height = 0.2;
+        if (currentTool.type === 'wall') height = 1.8;
+        if (currentTool.type === 'tower') height = 3.5;
 
         previewMesh.visible = true;
         previewMesh.position.set(worldPos.x, height / 2, worldPos.z);
@@ -567,7 +714,9 @@ window.addEventListener('pointerup', (e) => {
         const buildingObj = {
             type: currentTool.type,
             level: 1,
+            hp: cfg.baseHp,
             assignedWorkers: 0,
+            assignedSoldiers: 0,
             gx, gz,
             w: currentTool.w,
             h: currentTool.h,
@@ -584,8 +733,18 @@ window.addEventListener('pointerup', (e) => {
     }
 });
 
-// --- КНОПКИ КАРТОЧКИ ПРОКАЧКИ И ПАНЕЛЕЙ ---
+// --- КНОПКИ КАРТОЧКИ ПРОКАЧКИ, НАЙМА И ПАНЕЛЕЙ ---
 document.getElementById('btn-close-upg').addEventListener('click', closeUpgradePanel);
+
+document.getElementById('btn-recruit').addEventListener('click', () => {
+    if (recruitSoldier() && selectedBuilding) {
+        openUpgradePanel(selectedBuilding);
+    }
+});
+
+document.getElementById('chk-auto-recruit').addEventListener('change', (e) => {
+    autoRecruitEnabled = e.target.checked;
+});
 
 document.getElementById('btn-upgrade').addEventListener('click', () => {
     if (!selectedBuilding) return;
@@ -597,6 +756,7 @@ document.getElementById('btn-upgrade').addEventListener('click', () => {
     resources.stone -= cost.stone;
 
     selectedBuilding.level += 1;
+    selectedBuilding.hp = getBuildingMaxHp(selectedBuilding);
     applyBuildingVisualTier(selectedBuilding);
     updateResourceUI();
     openUpgradePanel(selectedBuilding);
@@ -634,13 +794,18 @@ document.getElementById('btn-expand').addEventListener('click', (e) => {
     }
 });
 
-// --- РОЖДЕНИЕ ЖИТЕЛЕЙ В РАТУШЕ (РАЗ В 3 СЕКУНДЫ) ---
+// --- РОЖДЕНИЕ ЖИТЕЛЕЙ В РАТУШЕ И АВТОНАЁМ (РАЗ В 3 СЕКУНДЫ) ---
 setInterval(() => {
     const hasHall = buildingsList.some(b => b.type === 'hall');
-    if (hasHall && resources.population < resources.maxPopulation) {
-        resources.population += 1;
+    if (hasHall && resources.civilians < resources.maxHousing) {
+        resources.civilians += 1;
         updateResourceUI();
-        if (selectedBuilding) openUpgradePanel(selectedBuilding);
+    }
+    if (autoRecruitEnabled) {
+        recruitSoldier();
+    }
+    if (selectedBuilding) {
+        openUpgradePanel(selectedBuilding);
     }
 }, 3000);
 
@@ -654,7 +819,6 @@ setInterval(() => {
         const inc = cfg.income;
         const mult = 1 + (b.level - 1) * 0.25;
 
-        // Если зданию нужны рабочие, эффективность зависит от укомплектованности штата
         const reqW = getBuildingRequiredWorkers(b);
         const eff = reqW > 0 ? ((b.assignedWorkers || 0) / reqW) : 1;
 
@@ -670,6 +834,7 @@ setInterval(() => {
         if (selectedBuilding) {
             const upgCost = getUpgradeCost(selectedBuilding);
             document.getElementById('btn-upgrade').disabled = !hasEnoughResources(upgCost);
+            updateRecruitButtonState();
         }
     }
 }, 1000);
