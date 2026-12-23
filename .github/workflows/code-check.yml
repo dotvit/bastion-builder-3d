@@ -27,5 +27,6 @@ jobs:
       - name: Проверка style.css
         run: npx stylelint style.css
 
-      - name: Проверка game.js
-        run: npx eslint game.js
+      -      - name: Проверка JS модулей
+        run: npx eslint game.js "src/**/*.js"
+
