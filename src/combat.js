@@ -1,28 +1,39 @@
 import * as THREE from 'three';
 import { CELL_SIZE, BUILDING_CONFIG } from './config.js';
 import { state, gridToWorld, totalWorldSize, getBuildingMaxHp } from './state.js';
-import { scene } from './scene.js';
+import { scene, camera, updateLightingMood } from './scene.js';
+import { createHealthBar, updateHealthBar, setCityWindowsLit } from './meshes.js';
 import { updateResourceUI, openUpgradePanel, closeUpgradePanel } from './ui.js';
 
 const enemies = [];
 const projectiles = [];
-const PEACE_DURATION = 45;   // Секунд между волнами
-const WARNING_THRESHOLD = 15; // За сколько секунд включать тревогу
+const PEACE_DURATION = 45;
+const WARNING_THRESHOLD = 15;
 
 let waveNumber = 1;
 let waveTimer = PEACE_DURATION;
 let waveInProgress = false;
+let currentMood = 'day';
 
-const ENEMY_MAT = new THREE.MeshLambertMaterial({ color: 0x6a1b9a });
-const THIEF_MAT = new THREE.MeshLambertMaterial({ color: 0xff6f00 });
+const ENEMY_TYPES = {
+    raider:  { name: 'Рейдер',    color: 0x6a1b9a, scale: 1.0, hp: 60,  speed: 3.2, dmg: 18, gold: 10 },
+    thief:   { name: 'Воришка',   color: 0xffb300, scale: 0.8, hp: 38,  speed: 5.0, dmg: 12, gold: 15, preferLoot: true },
+    crusher: { name: 'Крушитель', color: 0xc62828, scale: 1.45, hp: 185, speed: 1.9, dmg: 45, gold: 25, preferWalls: true }
+};
+
+const THIEF_FLEE_MAT = new THREE.MeshLambertMaterial({ color: 0xff6f00 });
 const PROJ_MAT = new THREE.MeshBasicMaterial({ color: 0xffeb3b });
 const ENEMY_GEO = new THREE.ConeGeometry(0.6, 1.5, 6);
 const PROJ_GEO = new THREE.SphereGeometry(0.22, 6, 6);
 
 export function setBuildingBrokenState(building, isBroken) {
     building.isBroken = isBroken;
+    if (!isBroken && building.hpBar) {
+        building.mesh.remove(building.hpBar);
+        building.hpBar = null;
+    }
     building.mesh.traverse(child => {
-        if (child.isMesh && child.material) {
+        if (child.isMesh && child.material && !child.userData.isWindow && !child.parent?.userData?.fill) {
             if (!child.userData.origColor) {
                 child.userData.origColor = child.material.color.getHex();
             }
@@ -42,24 +53,27 @@ function destroyFortification(building) {
 
     for (let x = building.gx; x < building.gx + building.w; x++) {
         for (let z = building.gz; z < building.gz + building.h; z++) {
-            if (state.gridData[x][z] === building) {
-                state.gridData[x][z] = null;
-            }
+            if (state.gridData[x][z] === building) state.gridData[x][z] = null;
         }
     }
     updateResourceUI();
 }
 
-function findNearestTarget(pos) {
+function findTargetForEnemy(enemy) {
     let best = null;
-    let bestDist = Infinity;
+    let bestScore = Infinity;
 
     state.buildingsList.forEach(b => {
         if (b.type === 'road' || b.isBroken) return;
         const bPos = gridToWorld(b.gx, b.gz, b.w, b.h);
-        const d = Math.hypot(bPos.x - pos.x, bPos.z - pos.z);
-        if (d < bestDist) {
-            bestDist = d;
+        let score = Math.hypot(bPos.x - enemy.mesh.position.x, bPos.z - enemy.mesh.position.z);
+
+        // Воришки предпочитают мирные и ресурсные постройки, Крушители — стены и башни
+        if (enemy.preferLoot && b.type !== 'wall' && b.type !== 'tower') score *= 0.45;
+        if (enemy.preferWalls && (b.type === 'wall' || b.type === 'tower')) score *= 0.45;
+
+        if (score < bestScore) {
+            bestScore = score;
             best = b;
         }
     });
@@ -78,29 +92,45 @@ function spawnEnemy(waveNum) {
     else if (side === 2) { x = -halfWorld; z = offset; }
     else { x = halfWorld; z = offset; }
 
-    const mesh = new THREE.Mesh(ENEMY_GEO, ENEMY_MAT);
-    mesh.position.set(x, 0.75, z);
+    let typeKey = 'raider';
+    const roll = Math.random();
+    if (waveNum >= 3 && roll < 0.28) typeKey = 'crusher';
+    else if (waveNum >= 2 && roll < 0.58) typeKey = 'thief';
+
+    const cfg = ENEMY_TYPES[typeKey];
+    const mesh = new THREE.Mesh(ENEMY_GEO, new THREE.MeshLambertMaterial({ color: cfg.color }));
+    mesh.scale.set(cfg.scale, cfg.scale, cfg.scale);
+    mesh.position.set(x, 0.75 * cfg.scale, z);
     mesh.castShadow = true;
+
+    const hpBar = createHealthBar(1.3, 1.35);
+    hpBar.visible = false;
+    mesh.add(hpBar);
     scene.add(mesh);
 
     const hpMult = 1 + (waveNum - 1) * 0.35;
+    const maxHp = Math.round(cfg.hp * hpMult);
+
     enemies.push({
         mesh,
-        hp: Math.round(60 * hpMult),
-        speed: 3.2 + Math.min(waveNum * 0.1, 2.0),
-        damage: Math.round(18 * hpMult),
-        rewardGold: 10 + waveNum * 3,
+        hpBar,
+        hp: maxHp,
+        maxHp,
+        speed: cfg.speed + Math.min(waveNum * 0.08, 1.5),
+        damage: Math.round(cfg.dmg * hpMult),
+        rewardGold: cfg.gold + waveNum * 2,
+        preferLoot: Boolean(cfg.preferLoot),
+        preferWalls: Boolean(cfg.preferWalls),
         attackCooldown: 0,
         fleeing: false,
         fleeTarget: { x, z }
     });
 }
-
 function launchWave() {
     waveInProgress = true;
     const count = 4 + waveNumber * 2;
     for (let i = 0; i < count; i++) {
-        setTimeout(() => spawnEnemy(waveNumber), i * 700);
+        setTimeout(() => spawnEnemy(waveNumber), i * 650);
     }
 }
 
@@ -117,26 +147,39 @@ function updateWaveBanner() {
 
     if (waveInProgress) {
         statusEl.className = 'stat combat';
-        statusEl.innerText = `⚔️ АТАКА! Волна ${waveNumber} (врагов: ${enemies.length})`;
+        statusEl.innerText = `🌙 АТАКА! Волна ${waveNumber} (врагов: ${enemies.length})`;
     } else if (waveTimer <= WARNING_THRESHOLD) {
         statusEl.className = 'stat warning';
         statusEl.innerText = `⚠️ ТРЕВОГА! Волна ${waveNumber} через ${Math.ceil(waveTimer)}с!`;
     } else {
         statusEl.className = 'stat';
-        statusEl.innerText = `🕊️ Волна ${waveNumber} через ${Math.ceil(waveTimer)}с`;
+        statusEl.innerText = `☀️ Волна ${waveNumber} через ${Math.ceil(waveTimer)}с`;
     }
 }
 
 export function updateCombat(dt) {
     const hasBuildings = state.buildingsList.some(b => b.type !== 'road');
 
-    // Обратный отсчёт таймера до новой волны
+    // Определяем фазу суток и зажигаем окна ночью
+    let targetMood = 'day';
+    if (waveInProgress) targetMood = 'night';
+    else if (hasBuildings && waveTimer <= WARNING_THRESHOLD) targetMood = 'warning';
+
+    if (targetMood !== currentMood) {
+        currentMood = targetMood;
+        setCityWindowsLit(currentMood === 'night');
+    }
+    updateLightingMood(currentMood, dt);
+
+    // Поворот HP-баров повреждённых зданий к камере
+    state.buildingsList.forEach(b => {
+        if (b.hpBar) b.hpBar.quaternion.copy(camera.quaternion);
+    });
+
     if (!waveInProgress) {
         if (hasBuildings) {
             waveTimer -= dt;
-            if (waveTimer <= 0) {
-                launchWave();
-            }
+            if (waveTimer <= 0) launchWave();
         }
         updateWaveBanner();
         return;
@@ -144,7 +187,7 @@ export function updateCombat(dt) {
 
     updateWaveBanner();
 
-    // 1. Стрельба укомплектованных башен
+    // 1. Стрельба башен
     state.buildingsList.forEach(b => {
         if (b.type !== 'tower' || b.isBroken) return;
         const cfg = BUILDING_CONFIG.tower;
@@ -194,6 +237,8 @@ export function updateCombat(dt) {
 
         if (dist < 0.6) {
             p.target.hp -= p.damage;
+            p.target.hpBar.visible = true;
+            updateHealthBar(p.target.hpBar, p.target.hp / p.target.maxHp, camera);
             scene.remove(p.mesh);
             projectiles.splice(i, 1);
         } else {
@@ -202,9 +247,10 @@ export function updateCombat(dt) {
         }
     }
 
-    // 3. Движение, атаки и грабёж врагов
+    // 3. Движение и атаки врагов
     for (let i = enemies.length - 1; i >= 0; i--) {
         const en = enemies[i];
+        if (en.hpBar.visible) en.hpBar.quaternion.copy(camera.quaternion);
 
         if (en.hp <= 0) {
             if (!en.fleeing) {
@@ -230,7 +276,7 @@ export function updateCombat(dt) {
             continue;
         }
 
-        const target = findNearestTarget(en.mesh.position);
+        const target = findTargetForEnemy(en);
         if (!target) {
             en.fleeing = true;
             continue;
@@ -249,7 +295,14 @@ export function updateCombat(dt) {
             en.attackCooldown -= dt;
             if (en.attackCooldown <= 0) {
                 en.attackCooldown = 1.0;
-                target.hp = (target.hp ?? getBuildingMaxHp(target)) - en.damage;
+                const maxHp = getBuildingMaxHp(target);
+                target.hp = (target.hp ?? maxHp) - en.damage;
+
+                if (!target.hpBar) {
+                    target.hpBar = createHealthBar(target.w * CELL_SIZE * 0.9, target.type === 'wall' ? 2.4 : 4.2);
+                    target.mesh.add(target.hpBar);
+                }
+                updateHealthBar(target.hpBar, target.hp / maxHp, camera);
 
                 if (target.hp <= 0) {
                     if (target.type === 'wall' || target.type === 'tower') {
@@ -264,14 +317,14 @@ export function updateCombat(dt) {
                         if (state.selectedBuilding === target) openUpgradePanel(target);
 
                         en.fleeing = true;
-                        en.mesh.material = THIEF_MAT;
+                        en.mesh.material = THIEF_FLEE_MAT;
                     }
                 }
             }
         }
     }
 
-    // 4. Завершение волны и запуск нового мирного таймера
+    // 4. Завершение волны
     if (waveInProgress && enemies.length === 0) {
         waveInProgress = false;
         state.resources.gold += 30 + waveNumber * 15;
