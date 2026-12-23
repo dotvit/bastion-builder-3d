@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { CELL_SIZE, BUILDING_CONFIG, RECRUIT_GOLD_COST, MAX_GRID } from './config.js';
+import { CELL_SIZE, BUILDING_CONFIG, RECRUIT_GOLD_COST, ARCHER_GOLD_COST, MAX_GRID } from './config.js';
 import { state, gridToWorld, hasEnoughResources, getUpgradeCost, getBuildingMaxHp } from './state.js';
 import { scene, updateUnlockedBorder } from './scene.js';
 import { applyBuildingVisualTier, createMonumentMesh } from './meshes.js';
-import { setBuildingBrokenState, lairs, updateGoalBanner } from './combat.js';
+import { setBuildingBrokenState, lairs, updateGoalBanner, spawnPlayerArcher, startLairAssault, isAssaultActive } from './combat.js';
 import { findRoadPathToHall } from './transport.js';
 import {
     recalculatePopulation,
@@ -11,7 +11,8 @@ import {
     getBuildingRequiredWorkers,
     getBuildingQuota,
     getTowerRequiredGarrison,
-    recruitSoldier
+    recruitSoldier,
+    recruitArcher
 } from './economy.js';
 
 let selectionBox = null;
@@ -52,18 +53,31 @@ export function updateResourceUI() {
     document.getElementById('res-pop').innerText = state.resources.civilians;
     document.getElementById('res-max-pop').innerText = state.resources.maxHousing;
 
-    document.getElementById('res-free-soldiers').innerText = state.resources.freeSoldiers;
     document.getElementById('res-soldiers').innerText = state.resources.soldiers;
+    document.getElementById('res-archers').innerText = state.resources.archers || 0;
     document.getElementById('res-max-soldiers').innerText = state.resources.maxArmyQuota;
 }
-
 export function updateRecruitButtonState() {
+    const totalArmy = state.resources.soldiers + (state.resources.archers || 0);
+    const hasSpace = totalArmy < state.resources.maxArmyQuota && state.resources.freeCivilians >= 1;
+
     const btn = document.getElementById('btn-recruit');
-    if (!btn) return;
-    const canRecruit = state.resources.soldiers < state.resources.maxArmyQuota &&
-                       state.resources.freeCivilians >= 1 &&
-                       state.resources.gold >= RECRUIT_GOLD_COST;
-    btn.disabled = !canRecruit;
+    if (btn) btn.disabled = !(hasSpace && state.resources.gold >= RECRUIT_GOLD_COST);
+
+    const archerBtn = document.getElementById('btn-recruit-archer');
+    if (archerBtn) archerBtn.disabled = !(hasSpace && state.resources.gold >= ARCHER_GOLD_COST);
+
+    const attackBtn = document.getElementById('btn-attack-lair');
+    if (attackBtn) {
+        const archerCount = state.resources.archers || 0;
+        if (isAssaultActive()) {
+            attackBtn.innerText = `⚔️ Отряд в походе (🏹 ${archerCount})`;
+            attackBtn.disabled = true;
+        } else {
+            attackBtn.innerText = `⚔️ Атаковать логово! (🏹 ${archerCount})`;
+            attackBtn.disabled = archerCount === 0 || lairs.length === 0;
+        }
+    }
 }
 
 export function updateActionButtonState() {
@@ -194,9 +208,10 @@ export function openUpgradePanel(building) {
 
     if (building.type === 'barracks') {
         const curQ = getBuildingQuota(building);
+        const totalArmy = state.resources.soldiers + (state.resources.archers || 0);
         workersEl.innerText = `Квоты армии: +${curQ} бойцов`;
         workersEl.style.color = '#1565c0';
-        statEl.innerText = `Общий лимит армии: ${state.resources.soldiers} / ${state.resources.maxArmyQuota}`;
+        statEl.innerText = `Состав: 🛡️${state.resources.soldiers} страж. | 🏹${state.resources.archers || 0} лучн. (всего ${totalArmy}/${state.resources.maxArmyQuota})`;
         nextEl.innerText = `После апгрейда: +${curQ + cfg.quotaPerLvl} квот`;
         document.getElementById('chk-auto-recruit').checked = state.autoRecruitEnabled;
         updateRecruitButtonState();
@@ -205,8 +220,8 @@ export function openUpgradePanel(building) {
         const curS = building.assignedSoldiers || 0;
         const eff = reqS > 0 ? (curS / reqS) : 1;
         workersEl.innerText = curS < reqS
-            ? `⚠️ Гарнизон: ${curS}/${reqS} воинов (нужны бойцы!)`
-            : `⚔️ Гарнизон: ${curS}/${reqS} воинов`;
+            ? `⚠️ Гарнизон: ${curS}/${reqS} стражников (нужны защитники!)`
+            : `🛡️ Гарнизон: ${curS}/${reqS} стражников`;
         workersEl.style.color = curS < reqS ? '#d32f2f' : '#2e7d32';
         statEl.innerText = `Урон: ${(cfg.baseDamage * curMult * eff).toFixed(1)} | Дальность: ${(cfg.baseRange + building.level * 0.25).toFixed(1)}`;
         nextEl.innerText = `Макс. урон на след. ур: ${(cfg.baseDamage * nextMult).toFixed(1)}`;
@@ -251,6 +266,9 @@ export function openUpgradePanel(building) {
         } else if (cfg.income.stone) {
             statEl.innerText = `Добыча: +${(cfg.income.stone * curMult * eff).toFixed(1)} 🪨/сек`;
             nextEl.innerText = `Макс. на след. ур: +${(cfg.income.stone * nextMult).toFixed(1)} 🪨/сек`;
+        } else if (cfg.income.gold) {
+            statEl.innerText = `Торговля: +${(cfg.income.gold * curMult * eff).toFixed(1)} 🪙/сек`;
+            nextEl.innerText = `Макс. на след. ур: +${(cfg.income.gold * nextMult).toFixed(1)} 🪙/сек`;
         }
     } else {
         workersEl.innerText = 'Дорожная сеть города';
@@ -268,6 +286,20 @@ export function initUIEvents(onToolSelected, onToolReset) {
         if (recruitSoldier()) {
             updateResourceUI();
             if (state.selectedBuilding) openUpgradePanel(state.selectedBuilding);
+        }
+    });
+
+    document.getElementById('btn-recruit-archer').addEventListener('click', () => {
+        if (recruitArcher()) {
+            spawnPlayerArcher();
+            updateResourceUI();
+            if (state.selectedBuilding) openUpgradePanel(state.selectedBuilding);
+        }
+    });
+
+    document.getElementById('btn-attack-lair').addEventListener('click', () => {
+        if (startLairAssault()) {
+            updateRecruitButtonState();
         }
     });
 
@@ -353,16 +385,16 @@ export function initUIEvents(onToolSelected, onToolReset) {
     });
 
     document.getElementById('btn-expand').addEventListener('click', (e) => {
-        if (state.unlockedRadius < MAX_GRID / 2 && state.resources.gold >= 100 && state.resources.wood >= 50) {
-            state.resources.gold -= 100;
-            state.resources.wood -= 50;
+        if (state.unlockedRadius < MAX_GRID / 2 && state.resources.gold >= 150 && state.resources.wood >= 80) {
+            state.resources.gold -= 150;
+            state.resources.wood -= 80;
             updateResourceUI();
 
-            state.unlockedRadius += 5;
+            state.unlockedRadius += 12;
             updateUnlockedBorder();
             if (state.unlockedRadius >= MAX_GRID / 2) {
                 e.target.disabled = true;
-                e.target.innerText = 'Открыта вся карта';
+                e.target.innerText = 'Открыта вся карта (48×48)';
             }
         }
     });
