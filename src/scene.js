@@ -39,6 +39,24 @@ dirLight.castShadow = true;
 dirLight.shadow.mapSize.set(1024, 1024);
 scene.add(dirLight);
 
+// Цвета для плавной смены времени суток ('day', 'warning', 'night')
+const SKY_COLORS = {
+    day:     { sky: new THREE.Color(0x87ceeb), sun: new THREE.Color(0xffffff), amb: 0.6, dir: 1.2 },
+    warning: { sky: new THREE.Color(0xd87a56), sun: new THREE.Color(0xffb74d), amb: 0.45, dir: 0.85 },
+    night:   { sky: new THREE.Color(0x1a233a), sun: new THREE.Color(0x7986cb), amb: 0.3, dir: 0.55 }
+};
+
+export function updateLightingMood(mood, dt) {
+    const target = SKY_COLORS[mood] || SKY_COLORS.day;
+    const speed = Math.min(dt * 2.0, 1);
+
+    scene.background.lerp(target.sky, speed);
+    scene.fog.color.lerp(target.sky, speed);
+    dirLight.color.lerp(target.sun, speed);
+    ambientLight.intensity += (target.amb - ambientLight.intensity) * speed;
+    dirLight.intensity += (target.dir - dirLight.intensity) * speed;
+}
+
 export const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(totalWorldSize, totalWorldSize),
     new THREE.MeshLambertMaterial({ color: 0x7cb342 })
