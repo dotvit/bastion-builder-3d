@@ -2,21 +2,25 @@ import { BUILDING_CONFIG, RECRUIT_GOLD_COST } from './config.js';
 import { state } from './state.js';
 
 export function getBuildingHousing(b) {
+    if (b.isBroken) return 0;
     const cfg = BUILDING_CONFIG[b.type];
     return cfg.baseHousing ? cfg.baseHousing + (b.level - 1) * cfg.housingPerLvl : 0;
 }
 
 export function getBuildingRequiredWorkers(b) {
+    if (b.isBroken) return 0;
     const cfg = BUILDING_CONFIG[b.type];
     return cfg.baseWorkers ? cfg.baseWorkers + (b.level - 1) * cfg.workersPerLvl : 0;
 }
 
 export function getBuildingQuota(b) {
+    if (b.isBroken) return 0;
     const cfg = BUILDING_CONFIG[b.type];
     return cfg.baseQuota ? cfg.baseQuota + (b.level - 1) * cfg.quotaPerLvl : 0;
 }
 
 export function getTowerRequiredGarrison(b) {
+    if (b.isBroken) return 0;
     const cfg = BUILDING_CONFIG[b.type];
     return cfg.baseGarrison ? cfg.baseGarrison + Math.floor((b.level - 1) / cfg.garrisonStepLvl) : 0;
 }
@@ -85,6 +89,7 @@ export function tickEconomy() {
     let changed = false;
 
     state.buildingsList.forEach(b => {
+        if (b.isBroken) return;
         const cfg = BUILDING_CONFIG[b.type];
         const inc = cfg.income;
         const mult = 1 + (b.level - 1) * 0.25;
@@ -103,10 +108,10 @@ export function tickEconomy() {
 }
 
 export function tickPopulationGrowth() {
-    const hasHall = state.buildingsList.some(b => b.type === 'hall');
+    const hasWorkingHall = state.buildingsList.some(b => b.type === 'hall' && !b.isBroken);
     let changed = false;
 
-    if (hasHall && state.resources.civilians < state.resources.maxHousing) {
+    if (hasWorkingHall && state.resources.civilians < state.resources.maxHousing) {
         state.resources.civilians += 1;
         changed = true;
     }
