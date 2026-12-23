@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { CELL_SIZE, BUILDING_CONFIG, RECRUIT_GOLD_COST, MAX_GRID } from './config.js';
 import { state, gridToWorld, hasEnoughResources, getUpgradeCost, getBuildingMaxHp } from './state.js';
 import { scene, updateUnlockedBorder } from './scene.js';
-import { applyBuildingVisualTier } from './meshes.js';
-import { setBuildingBrokenState } from './combat.js';
+import { applyBuildingVisualTier, createMonumentMesh } from './meshes.js';
+import { setBuildingBrokenState, lairs, updateGoalBanner } from './combat.js';
 import {
     recalculatePopulation,
     getBuildingHousing,
@@ -15,6 +15,14 @@ import {
 
 let selectionBox = null;
 let selectedRangeRing = null;
+
+const MONUMENT_STAGES = [
+    { gold: 250,  wood: 200,  stone: 150,  desc: 'Ярус 1: Каменное основание' },
+    { gold: 600,  wood: 450,  stone: 350,  desc: 'Ярус 2: Золотая колоннада' },
+    { gold: 1200, wood: 900,  stone: 750,  desc: 'Ярус 3: Небесный шпиль' },
+    { gold: 2200, wood: 1600, stone: 1400, desc: 'Ярус 4: Солнечное кольцо' },
+    { gold: 4000, wood: 3000, stone: 2500, desc: 'Ярус 5: Маяк Победы (нужно зачистить все логова!)', reqClearLairs: true }
+];
 
 function formatCostText(cost) {
     const parts = [];
@@ -62,6 +70,23 @@ export function updateActionButtonState() {
     const upgBtn = document.getElementById('btn-upgrade');
     if (!b || !upgBtn) return;
 
+    if (b.isMonument) {
+        if (b.stage >= 5) {
+            upgBtn.classList.remove('repair-mode');
+            upgBtn.innerText = '🏆 Монумент завершён!';
+            upgBtn.disabled = true;
+            return;
+        }
+        const nextStage = MONUMENT_STAGES[b.stage];
+        const lockedByLairs = nextStage.reqClearLairs && lairs.length > 0;
+        upgBtn.classList.remove('repair-mode');
+        upgBtn.innerText = lockedByLairs
+            ? `🔒 Осталось логов: ${lairs.length}`
+            : `Построить ярус (${formatCostText(nextStage)})`;
+        upgBtn.disabled = lockedByLairs || !hasEnoughResources(nextStage);
+        return;
+    }
+
     if (b.isBroken) {
         const repCost = getRepairCost(b);
         upgBtn.classList.add('repair-mode');
@@ -91,7 +116,6 @@ export function openUpgradePanel(building) {
     state.selectedBuilding = building;
     recalculatePopulation();
 
-    const cfg = BUILDING_CONFIG[building.type];
     document.getElementById('upgrade-panel').classList.remove('hidden');
 
     if (selectionBox) scene.remove(selectionBox);
@@ -108,6 +132,36 @@ export function openUpgradePanel(building) {
     selectionBox.position.set(worldPos.x, 0.15, worldPos.z);
     scene.add(selectionBox);
 
+    const workersEl = document.getElementById('upg-workers');
+    const statEl = document.getElementById('upg-stat');
+    const nextEl = document.getElementById('upg-next');
+
+    if (building.isMonument) {
+        document.getElementById('barracks-controls').classList.add('hidden');
+        document.getElementById('upg-title').innerText = 'Великий Монумент';
+        document.getElementById('upg-level').innerText = `${building.stage} / 5`;
+        document.getElementById('upg-tier').innerText = 'Чудо Света';
+
+        if (building.stage >= 5) {
+            workersEl.innerText = '🏆 ВСЕ 5 ЯРУСОВ ПОСТРОЕНЫ!';
+            workersEl.style.color = '#2e7d32';
+            statEl.innerText = 'Земли полностью освобождены от врагов.';
+            nextEl.innerText = 'Вы можете продолжать развивать город!';
+        } else {
+            const st = MONUMENT_STAGES[building.stage];
+            workersEl.innerText = `Вражеских логов на карте: ${lairs.length}`;
+            workersEl.style.color = lairs.length > 0 ? '#d32f2f' : '#2e7d32';
+            statEl.innerText = st.desc;
+            nextEl.innerText = st.reqClearLairs && lairs.length > 0
+                ? 'Уничтожьте все логова для финала!'
+                : 'Накопите ресурсы для следующего яруса';
+        }
+        updateActionButtonState();
+        return;
+    }
+
+    const cfg = BUILDING_CONFIG[building.type];
+
     if (building.type === 'tower' && !building.isBroken) {
         const r = cfg.baseRange + building.level * 0.25;
         const rGeo = new THREE.RingGeometry(r - 0.2, r, 48);
@@ -122,10 +176,6 @@ export function openUpgradePanel(building) {
     document.getElementById('upg-title').innerText = cfg.name;
     document.getElementById('upg-level').innerText = building.level;
     document.getElementById('upg-tier').innerText = `Эпоха ${tier}`;
-
-    const workersEl = document.getElementById('upg-workers');
-    const statEl = document.getElementById('upg-stat');
-    const nextEl = document.getElementById('upg-next');
     document.getElementById('barracks-controls').classList.toggle('hidden', building.type !== 'barracks');
 
     if (building.isBroken) {
@@ -195,7 +245,6 @@ export function openUpgradePanel(building) {
 
     updateActionButtonState();
 }
-
 export function initUIEvents(onToolSelected, onToolReset) {
     document.getElementById('btn-close-upg').addEventListener('click', closeUpgradePanel);
 
@@ -213,6 +262,30 @@ export function initUIEvents(onToolSelected, onToolReset) {
     document.getElementById('btn-upgrade').addEventListener('click', () => {
         const b = state.selectedBuilding;
         if (!b) return;
+
+        if (b.isMonument) {
+            if (b.stage >= 5) return;
+            const st = MONUMENT_STAGES[b.stage];
+            if (st.reqClearLairs && lairs.length > 0) return;
+            if (!hasEnoughResources(st)) return;
+
+            state.resources.gold -= st.gold;
+            state.resources.wood -= st.wood;
+            state.resources.stone -= st.stone;
+            b.stage += 1;
+
+            scene.remove(b.mesh);
+            const newMesh = createMonumentMesh(b.stage);
+            const pos = gridToWorld(b.gx, b.gz, b.w, b.h);
+            newMesh.position.set(pos.x, 0, pos.z);
+            scene.add(newMesh);
+            b.mesh = newMesh;
+
+            updateResourceUI();
+            updateGoalBanner();
+            openUpgradePanel(b);
+            return;
+        }
 
         if (b.isBroken) {
             const repCost = getRepairCost(b);
