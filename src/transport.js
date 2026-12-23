@@ -12,107 +12,121 @@ const HORSE_COATS = [
     new THREE.MeshLambertMaterial({ color: 0xf5f5f5 }),
     new THREE.MeshLambertMaterial({ color: 0xa1887f })
 ];
-const MANE_MAT   = new THREE.MeshLambertMaterial({ color: 0x212121 });
-const CART_WOOD  = new THREE.MeshLambertMaterial({ color: 0x8d6e63 }),
-      CART_DARK  = new THREE.MeshLambertMaterial({ color: 0x4e342e }),
-      WHEEL_MAT  = new THREE.MeshLambertMaterial({ color: 0x3e2723 }),
-      GOLD_MAT   = new THREE.MeshLambertMaterial({ color: 0xffca28 }),
-      LOG_MAT    = new THREE.MeshLambertMaterial({ color: 0x5d4037 }),
-      STONE_MAT  = new THREE.MeshLambertMaterial({ color: 0xb0bec5 });
+const MANE_MAT  = new THREE.MeshLambertMaterial({ color: 0x212121 });
+const CART_WOOD = new THREE.MeshLambertMaterial({ color: 0x8d6e63 });
+const CART_DARK = new THREE.MeshLambertMaterial({ color: 0x4e342e });
+const WHEEL_MAT = new THREE.MeshLambertMaterial({ color: 0x3e2723 });
+const GOLD_MAT  = new THREE.MeshLambertMaterial({ color: 0xffca28 });
+const LOG_MAT   = new THREE.MeshLambertMaterial({ color: 0x5d4037 });
+const STONE_MAT = new THREE.MeshLambertMaterial({ color: 0xb0bec5 });
+const WHEAT_MAT = new THREE.MeshLambertMaterial({ color: 0xfdd835 });
+const FLOUR_MAT = new THREE.MeshLambertMaterial({ color: 0xf5f5f5 });
 
 function createHorseCartMesh(resType) {
     const group = new THREE.Group();
 
-    const bed = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.12, 0.72), CART_WOOD);
-    bed.position.set(0, 0.24, -0.36);
+    const bed = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.12, 0.68), CART_WOOD);
+    bed.position.set(0, 0.24, -0.34);
     bed.castShadow = true;
 
-    const sideGeo = new THREE.BoxGeometry(0.06, 0.18, 0.72);
+    const sideGeo = new THREE.BoxGeometry(0.05, 0.17, 0.68);
     const leftSide = new THREE.Mesh(sideGeo, CART_DARK);
-    leftSide.position.set(-0.25, 0.36, -0.36);
+    leftSide.position.set(-0.24, 0.35, -0.34);
     const rightSide = new THREE.Mesh(sideGeo, CART_DARK);
-    rightSide.position.set(0.25, 0.36, -0.36);
+    rightSide.position.set(0.24, 0.35, -0.34);
 
-    const backBoard = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.18, 0.06), CART_DARK);
-    backBoard.position.set(0, 0.36, -0.7);
+    const backBoard = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.17, 0.05), CART_DARK);
+    backBoard.position.set(0, 0.35, -0.66);
 
-    const wheelGeo = new THREE.CylinderGeometry(0.19, 0.19, 0.06, 12);
+    const wheelGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.05, 12);
     wheelGeo.rotateZ(Math.PI / 2);
     const leftWheel = new THREE.Mesh(wheelGeo, WHEEL_MAT);
-    leftWheel.position.set(-0.31, 0.19, -0.36);
+    leftWheel.position.set(-0.29, 0.18, -0.34);
     const rightWheel = new THREE.Mesh(wheelGeo, WHEEL_MAT);
-    rightWheel.position.set(0.31, 0.19, -0.36);
+    rightWheel.position.set(0.29, 0.18, -0.34);
 
-    const shaftGeo = new THREE.BoxGeometry(0.04, 0.04, 0.65);
+    const shaftGeo = new THREE.BoxGeometry(0.035, 0.035, 0.6);
     const leftShaft = new THREE.Mesh(shaftGeo, CART_DARK);
-    leftShaft.position.set(-0.18, 0.3, 0.22);
+    leftShaft.position.set(-0.16, 0.29, 0.2);
     const rightShaft = new THREE.Mesh(shaftGeo, CART_DARK);
-    rightShaft.position.set(0.18, 0.3, 0.22);
+    rightShaft.position.set(0.16, 0.29, 0.2);
 
     group.add(bed, leftSide, rightSide, backBoard, leftWheel, rightWheel, leftShaft, rightShaft);
 
     if (resType === 'wood') {
-        const logGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.64, 7);
+        const logGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.6, 7);
         logGeo.rotateX(Math.PI / 2);
-        [[-0.1, 0.36], [0.1, 0.36], [0, 0.48]].forEach(([lx, ly]) => {
+        [[-0.09, 0.35], [0.09, 0.35], [0, 0.46]].forEach(([lx, ly]) => {
             const log = new THREE.Mesh(logGeo, LOG_MAT);
-            log.position.set(lx, ly, -0.36);
-            log.castShadow = true;
+            log.position.set(lx, ly, -0.34);
             group.add(log);
         });
     } else if (resType === 'stone') {
-        const blockGeo = new THREE.BoxGeometry(0.22, 0.18, 0.26);
-        [[-0.12, 0.38, -0.24], [0.12, 0.38, -0.24], [0, 0.38, -0.5], [0, 0.54, -0.34]].forEach(([bx, by, bz]) => {
+        const blockGeo = new THREE.BoxGeometry(0.2, 0.16, 0.24);
+        [[-0.11, 0.37, -0.22], [0.11, 0.37, -0.22], [0, 0.37, -0.46], [0, 0.52, -0.32]].forEach(([bx, by, bz]) => {
             const blk = new THREE.Mesh(blockGeo, STONE_MAT);
             blk.position.set(bx, by, bz);
-            blk.castShadow = true;
             group.add(blk);
         });
+    } else if (resType === 'wheat') {
+        const sheafGeo = new THREE.CylinderGeometry(0.08, 0.09, 0.58, 7);
+        sheafGeo.rotateX(Math.PI / 2);
+        [[-0.1, 0.36], [0.1, 0.36], [0, 0.48]].forEach(([sx, sy]) => {
+            const sheaf = new THREE.Mesh(sheafGeo, WHEAT_MAT);
+            sheaf.position.set(sx, sy, -0.34);
+            group.add(sheaf);
+        });
+    } else if (resType === 'flour') {
+        const sackGeo = new THREE.DodecahedronGeometry(0.13, 0);
+        [[-0.1, 0.36, -0.22], [0.1, 0.36, -0.22], [-0.09, 0.36, -0.46], [0.09, 0.36, -0.46], [0, 0.49, -0.34]].forEach(([fx, fy, fz]) => {
+            const sack = new THREE.Mesh(sackGeo, FLOUR_MAT);
+            sack.position.set(fx, fy, fz);
+            group.add(sack);
+        });
     } else if (resType === 'bread') {
-        const basket = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.5), CART_WOOD);
-        basket.position.set(0, 0.34, -0.36);
-        const loaf1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.11, 0), GOLD_MAT);
-        loaf1.position.set(-0.08, 0.44, -0.28);
-        const loaf2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.11, 0), GOLD_MAT);
-        loaf2.position.set(0.09, 0.44, -0.42);
+        const basket = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.15, 0.46), CART_WOOD);
+        basket.position.set(0, 0.34, -0.34);
+        const loaf1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.1, 0), GOLD_MAT);
+        loaf1.position.set(-0.07, 0.43, -0.26);
+        const loaf2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.1, 0), GOLD_MAT);
+        loaf2.position.set(0.08, 0.43, -0.4);
         group.add(basket, loaf1, loaf2);
     } else {
-        const chest = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.24, 0.44), GOLD_MAT);
-        chest.position.set(0, 0.4, -0.36);
-        chest.castShadow = true;
+        const chest = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, 0.4), GOLD_MAT);
+        chest.position.set(0, 0.39, -0.34);
         group.add(chest);
     }
 
     const coatMat = HORSE_COATS[Math.floor(Math.random() * HORSE_COATS.length)];
-    const horseBody = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.58), coatMat);
-    horseBody.position.set(0, 0.44, 0.42);
+    const horseBody = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.26, 0.54), coatMat);
+    horseBody.position.set(0, 0.42, 0.38);
     horseBody.castShadow = true;
 
-    const neck = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.34, 0.18), coatMat);
-    neck.position.set(0, 0.64, 0.68);
+    const neck = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.32, 0.16), coatMat);
+    neck.position.set(0, 0.61, 0.62);
     neck.rotation.x = 0.42;
 
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.16, 0.28), coatMat);
-    head.position.set(0, 0.78, 0.8);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.15, 0.26), coatMat);
+    head.position.set(0, 0.74, 0.74);
     head.rotation.x = 0.25;
 
-    const mane = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.32, 0.08), MANE_MAT);
-    mane.position.set(0, 0.68, 0.61);
+    const mane = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.3, 0.07), MANE_MAT);
+    mane.position.set(0, 0.65, 0.56);
     mane.rotation.x = 0.42;
 
-    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.05, 0.34, 6), MANE_MAT);
-    tail.position.set(0, 0.38, 0.11);
+    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.045, 0.32, 6), MANE_MAT);
+    tail.position.set(0, 0.36, 0.09);
     tail.rotation.x = -0.3;
 
-    const legGeo = new THREE.BoxGeometry(0.065, 0.32, 0.065);
+    const legGeo = new THREE.BoxGeometry(0.06, 0.3, 0.06);
     const fl = new THREE.Mesh(legGeo, coatMat);
-    fl.position.set(-0.09, 0.16, 0.62);
+    fl.position.set(-0.08, 0.15, 0.57);
     const fr = new THREE.Mesh(legGeo, coatMat);
-    fr.position.set(0.09, 0.16, 0.62);
+    fr.position.set(0.08, 0.15, 0.57);
     const bl = new THREE.Mesh(legGeo, coatMat);
-    bl.position.set(-0.09, 0.16, 0.22);
+    bl.position.set(-0.08, 0.15, 0.2);
     const br = new THREE.Mesh(legGeo, coatMat);
-    br.position.set(0.09, 0.16, 0.22);
+    br.position.set(0.08, 0.15, 0.2);
 
     group.add(horseBody, neck, head, mane, tail, fl, fr, bl, br);
     group.userData = { leftWheel, rightWheel, legs: [fl, br, fr, bl] };
@@ -137,18 +151,19 @@ function getAdjacentRoads(building) {
     return roads;
 }
 
-export function findRoadPathToHall(sourceBuilding) {
+export function findRoadPathToTargets(sourceBuilding, targetBuildings) {
+    if (!targetBuildings || targetBuildings.length === 0) return null;
     const startRoads = getAdjacentRoads(sourceBuilding);
     if (startRoads.length === 0) return null;
 
-    const halls = state.buildingsList.filter(b => b.type === 'hall' && !b.isBroken);
-    if (halls.length === 0) return null;
-
-    const goalKeys = new Set();
-    halls.forEach(hall => {
-        getAdjacentRoads(hall).forEach(r => goalKeys.add(`${r.gx},${r.gz}`));
+    const goalMap = new Map();
+    targetBuildings.forEach(tb => {
+        getAdjacentRoads(tb).forEach(r => {
+            const key = `${r.gx},${r.gz}`;
+            if (!goalMap.has(key)) goalMap.set(key, tb);
+        });
     });
-    if (goalKeys.size === 0) return null;
+    if (goalMap.size === 0) return null;
 
     const queue = [];
     const parent = new Map();
@@ -167,7 +182,7 @@ export function findRoadPathToHall(sourceBuilding) {
         const cur = queue.shift();
         const curKey = `${cur.gx},${cur.gz}`;
 
-        if (goalKeys.has(curKey)) {
+        if (goalMap.has(curKey)) {
             const path = [];
             let trace = curKey;
             while (trace) {
@@ -175,7 +190,7 @@ export function findRoadPathToHall(sourceBuilding) {
                 path.unshift(gridToWorld(px, pz, 1, 1));
                 trace = parent.get(trace);
             }
-            return path;
+            return { path, targetBuilding: goalMap.get(curKey) };
         }
 
         for (let i = 0; i < dirs.length; i++) {
@@ -196,23 +211,50 @@ export function findRoadPathToHall(sourceBuilding) {
     return null;
 }
 
-export function spawnResourceCart(sourceBuilding, resType, amount) {
-    const path = findRoadPathToHall(sourceBuilding);
-    if (!path || path.length === 0) return false;
+export function getStorageBuildings() {
+    const warehouses = state.buildingsList.filter(b => b.type === 'warehouse' && !b.isBroken);
+    if (warehouses.length > 0) return warehouses;
+    return state.buildingsList.filter(b => b.type === 'hall' && !b.isBroken);
+}
+
+export function findRoadPathToHall(sourceBuilding) {
+    const res = findRoadPathToTargets(sourceBuilding, getStorageBuildings());
+    return res ? res.path : null;
+}
+function getRightLanePos(path, idx) {
+    const cur = path[idx];
+    const refA = idx > 0 ? path[idx - 1] : cur;
+    const refB = idx < path.length - 1 ? path[idx + 1] : cur;
+    const dx = refB.x - refA.x;
+    const dz = refB.z - refA.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.01) return { x: cur.x, z: cur.z };
+
+    const sideX = -(dz / len) * 0.30;
+    const sideZ = (dx / len) * 0.30;
+    return { x: cur.x + sideX, z: cur.z + sideZ };
+}
+
+export function spawnResourceCart(sourceBuilding, resType, amount, customTargets = null) {
+    const targets = customTargets || getStorageBuildings();
+    const route = findRoadPathToTargets(sourceBuilding, targets);
+    if (!route || route.path.length === 0) return false;
 
     const activeFromThis = carts.filter(c => c.sourceId === sourceBuilding).length;
     if (activeFromThis >= 2) return false;
 
     const mesh = createHorseCartMesh(resType);
-    mesh.position.set(path[0].x, 0.05, path[0].z);
+    const startPt = getRightLanePos(route.path, 0);
+    mesh.position.set(startPt.x, 0.05, startPt.z);
     scene.add(mesh);
 
     carts.push({
         mesh,
         sourceId: sourceBuilding,
+        targetBuilding: route.targetBuilding,
         resType,
         amount,
-        path,
+        path: route.path,
         stepIdx: 1,
         speed: 4.8,
         gaitPhase: Math.random() * Math.PI * 2
@@ -225,15 +267,22 @@ export function updateTransport(dt) {
         const cart = carts[i];
 
         if (cart.stepIdx >= cart.path.length) {
-            const targetRes = cart.resType === 'bread' ? 'gold' : cart.resType;
-            state.resources[targetRes] += cart.amount;
+            const tb = cart.targetBuilding;
+            if (cart.resType === 'wheat' && tb && !tb.isBroken) {
+                tb.localWheat = (tb.localWheat || 0) + cart.amount;
+            } else if (cart.resType === 'flour' && tb && !tb.isBroken) {
+                tb.localFlour = (tb.localFlour || 0) + cart.amount;
+            } else {
+                const targetRes = cart.resType === 'bread' ? 'gold' : cart.resType;
+                state.resources[targetRes] += cart.amount;
+            }
             updateResourceUI();
             scene.remove(cart.mesh);
             carts.splice(i, 1);
             continue;
         }
 
-        const target = cart.path[cart.stepIdx];
+        const target = getRightLanePos(cart.path, cart.stepIdx);
         const dx = target.x - cart.mesh.position.x;
         const dz = target.z - cart.mesh.position.z;
         const dist = Math.hypot(dx, dz);
