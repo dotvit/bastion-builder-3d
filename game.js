@@ -2,14 +2,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 // --- НАСТРОЙКИ СЕТКИ ---
-const MAX_GRID = 40;          // Максимальный размер карты (40x40)
-const CELL_SIZE = 2;          // Размер одной клетки в 3D-единицах
-let unlockedRadius = 10;      // Открыто 10 клеток от центра в каждую сторону (итого 20x20)
+const MAX_GRID = 40;
+const CELL_SIZE = 2;
+let unlockedRadius = 10;
 
-// Двумерный массив состояния клеток: null (пусто) или объект здания
 const gridData = Array.from({ length: MAX_GRID }, () => Array(MAX_GRID).fill(null));
-
-// Текущий выбранный инструмент
 let currentTool = { type: 'road', w: 1, h: 1 };
 
 // --- ИНИЦИАЛИЗАЦИЯ СЦЕНЫ ---
@@ -25,12 +22,17 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
 
-// Камера (вращение и зум)
+// Камера: ЛКМ — вращение, ПКМ — перетаскивание, Колесо — зум
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI / 2.2;
 controls.minDistance = 10;
 controls.maxDistance = 80;
+controls.mouseButtons = {
+    LEFT: THREE.MOUSE.ROTATE,
+    MIDDLE: THREE.MOUSE.DOLLY,
+    RIGHT: THREE.MOUSE.PAN
+};
 
 // Освещение
 const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
@@ -85,10 +87,12 @@ function updatePreviewGeometry() {
     previewMesh.geometry = new THREE.BoxGeometry(width - 0.1, height, depth - 0.1);
 }
 updatePreviewGeometry();
+
 // --- ЛОГИКА КООРДИНАТ И ПРОВЕРОК ---
 const raycaster = new THREE.Raycaster();
 const mouse = new THREE.Vector2();
 let hoverGridPos = null;
+let downPos = { x: 0, y: 0 };
 
 function worldToGrid(x, z) {
     const gx = Math.floor((x + totalWorldSize / 2) / CELL_SIZE);
@@ -118,7 +122,7 @@ function canBuild(gx, gz, w, h) {
     return true;
 }
 
-// --- СОЗДАНИЕ 3D-МОДЕЛЕЙ ЗДАНИЙ (ЗАГЛУШКИ) ---
+// --- СОЗДАНИЕ 3D-МОДЕЛЕЙ ЗДАНИЙ ---
 function createBuildingMesh(type, w, h) {
     const width = w * CELL_SIZE - 0.15;
     const depth = h * CELL_SIZE - 0.15;
@@ -167,7 +171,7 @@ function createBuildingMesh(type, w, h) {
 }
 
 // --- СОБЫТИЯ МЫШИ ---
-window.addEventListener('mousemove', (e) => {
+window.addEventListener('pointermove', (e) => {
     mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
     mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
 
@@ -197,12 +201,18 @@ window.addEventListener('mousemove', (e) => {
     }
 });
 
-window.addEventListener('mousedown', (e) => {
+window.addEventListener('pointerdown', (e) => {
+    downPos = { x: e.clientX, y: e.clientY };
+});
+
+window.addEventListener('pointerup', (e) => {
     if (e.button !== 0 || e.target.tagName === 'BUTTON' || !hoverGridPos) return;
+
+    const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+    if (dist > 5) return;
 
     const { gx, gz } = hoverGridPos;
 
-    // Режим сноса
     if (currentTool.type === 'delete') {
         if (gx >= 0 && gx < MAX_GRID && gz >= 0 && gz < MAX_GRID) {
             const target = gridData[gx][gz];
@@ -218,7 +228,6 @@ window.addEventListener('mousedown', (e) => {
         return;
     }
 
-    // Режим строительства
     if (canBuild(gx, gz, currentTool.w, currentTool.h)) {
         const mesh = createBuildingMesh(currentTool.type, currentTool.w, currentTool.h);
         const worldPos = gridToWorld(gx, gz, currentTool.w, currentTool.h);
@@ -243,8 +252,8 @@ document.querySelectorAll('.build-btn').forEach(btn => {
         btn.classList.add('active');
         currentTool = {
             type: btn.dataset.type,
-            w: parseInt(btn.dataset.w),
-            h: parseInt(btn.dataset.h)
+            w: parseInt(btn.dataset.w, 10),
+            h: parseInt(btn.dataset.h, 10)
         };
         updatePreviewGeometry();
     });
@@ -261,7 +270,6 @@ document.getElementById('btn-expand').addEventListener('click', (e) => {
     }
 });
 
-// Адаптация под размер окна
 window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
