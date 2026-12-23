@@ -15,6 +15,10 @@ const MAT = {
     barracksR:   new THREE.MeshLambertMaterial({ color: 0x455a64 }),
     houseW:      new THREE.MeshLambertMaterial({ color: 0xfff3e0 }),
     houseR:      new THREE.MeshLambertMaterial({ color: 0xe53935 }),
+    farmField:   new THREE.MeshLambertMaterial({ color: 0xfdd835 }),
+    farmBarn:    new THREE.MeshLambertMaterial({ color: 0xd84315 }),
+    marketRoof:  new THREE.MeshLambertMaterial({ color: 0xff8f00 }),
+    marketTent:  new THREE.MeshLambertMaterial({ color: 0x00897b }),
     sawmillB:    new THREE.MeshLambertMaterial({ color: 0x8d6e63 }),
     sawmillR:    new THREE.MeshLambertMaterial({ color: 0xd84315 }),
     quarryB:     new THREE.MeshLambertMaterial({ color: 0x90a4ae }),
@@ -28,18 +32,6 @@ const MAT = {
     windowOff:   new THREE.MeshBasicMaterial({ color: 0x37474f }),
     windowOn:    new THREE.MeshBasicMaterial({ color: 0xffeb3b })
 };
-
-export function setCityWindowsLit(isNight) {
-    const winMat = isNight ? MAT.windowOn : MAT.windowOff;
-    state.buildingsList.forEach(b => {
-        if (b.isBroken) return;
-        b.mesh.traverse(child => {
-            if (child.userData && child.userData.isWindow) {
-                child.material = winMat;
-            }
-        });
-    });
-}
 
 export function createHealthBar(width = 1.6, yOffset = 2.5) {
     const group = new THREE.Group();
@@ -97,14 +89,16 @@ export function createResourceMesh(resType) {
 
 export function generateMapResources() {
     const clusters = [
-        { type: 'forest', cells: [[12, 12], [13, 12], [12, 13], [13, 13]] },
-        { type: 'forest', cells: [[26, 25], [27, 25], [26, 26], [27, 26]] },
-        { type: 'rock',   cells: [[13, 25], [14, 25], [13, 26]] },
-        { type: 'rock',   cells: [[25, 13], [26, 13]] },
-        { type: 'forest', cells: [[5, 18], [6, 18], [5, 19], [6, 19], [7, 19]] },
-        { type: 'rock',   cells: [[33, 20], [34, 20], [33, 21], [34, 21]] },
-        { type: 'rock',   cells: [[19, 5], [20, 5], [21, 5], [20, 6]] },
-        { type: 'forest', cells: [[18, 34], [19, 34], [20, 34], [19, 35]] }
+        // В стартовых кварталах 24x24 (индексы 12..35)
+        { type: 'forest', cells: [[14, 15], [15, 15], [14, 16], [15, 16]] },
+        { type: 'forest', cells: [[31, 30], [32, 30], [31, 31], [32, 31]] },
+        { type: 'rock',   cells: [[15, 31], [16, 31], [15, 32]] },
+        { type: 'rock',   cells: [[30, 14], [31, 14]] },
+        // Во внешних кварталах 48x48 (индексы 2..11 и 36..45)
+        { type: 'forest', cells: [[5, 22], [6, 22], [5, 23], [6, 23], [7, 23]] },
+        { type: 'rock',   cells: [[40, 24], [41, 24], [40, 25], [41, 25]] },
+        { type: 'rock',   cells: [[23, 5], [24, 5], [25, 5], [24, 6]] },
+        { type: 'forest', cells: [[22, 41], [23, 41], [24, 41], [23, 42]] }
     ];
 
     clusters.forEach(cluster => {
@@ -184,7 +178,28 @@ export function createBuildingMesh(type, w, h) {
         return mesh;
     }
 
-    if (type === 'wall') {
+    if (type === 'farm') {
+        const field = new THREE.Mesh(new THREE.BoxGeometry(width, 0.25, depth), MAT.farmField);
+        field.position.y = 0.125;
+        field.receiveShadow = true;
+
+        const barn = new THREE.Mesh(new THREE.BoxGeometry(width * 0.38, 1.5, depth * 0.45), MAT.farmBarn);
+        barn.position.set(-width * 0.22, 0.9, -depth * 0.2);
+        barn.castShadow = true;
+        group.add(field, barn);
+    } else if (type === 'market') {
+        const floor = new THREE.Mesh(new THREE.BoxGeometry(width, 0.3, depth), MAT.road);
+        floor.position.y = 0.15;
+
+        const stall1 = new THREE.Mesh(new THREE.BoxGeometry(width * 0.4, 1.4, depth * 0.4), MAT.marketRoof);
+        stall1.position.set(-width * 0.22, 0.95, -depth * 0.22);
+        stall1.castShadow = true;
+
+        const stall2 = new THREE.Mesh(new THREE.BoxGeometry(width * 0.4, 1.4, depth * 0.4), MAT.marketTent);
+        stall2.position.set(width * 0.22, 0.95, depth * 0.22);
+        stall2.castShadow = true;
+        group.add(floor, stall1, stall2);
+    } else if (type === 'wall') {
         const wall = new THREE.Mesh(new THREE.BoxGeometry(w * CELL_SIZE - 0.05, 1.8, h * CELL_SIZE - 0.05), MAT.wall);
         wall.position.y = 0.9;
         wall.castShadow = true;
@@ -214,11 +229,7 @@ export function createBuildingMesh(type, w, h) {
         roof.position.y = 2.75;
         roof.rotation.y = Math.PI / 4;
         roof.castShadow = true;
-
-        const win = new THREE.Mesh(new THREE.BoxGeometry(width * 0.35, 0.6, depth + 0.06), MAT.windowOff);
-        win.position.y = 1.1;
-        win.userData.isWindow = true;
-        group.add(walls, roof, win);
+        group.add(walls, roof);
     } else if (type === 'sawmill') {
         const base = new THREE.Mesh(new THREE.BoxGeometry(width, 1.4, depth), MAT.sawmillB);
         base.position.y = 0.7;
@@ -240,11 +251,7 @@ export function createBuildingMesh(type, w, h) {
         const tower = new THREE.Mesh(new THREE.BoxGeometry(width * 0.4, 3, depth * 0.4), MAT.hallT);
         tower.position.y = 4.5;
         tower.castShadow = true;
-
-        const win = new THREE.Mesh(new THREE.BoxGeometry(width + 0.06, 0.9, depth * 0.5), MAT.windowOff);
-        win.position.y = 1.9;
-        win.userData.isWindow = true;
-        group.add(base, tower, win);
+        group.add(base, tower);
     }
     return group;
 }
