@@ -1,30 +1,78 @@
 import * as THREE from 'three';
 import { CELL_SIZE, BUILDING_CONFIG } from './config.js';
 import { state, gridToWorld, totalWorldSize, getBuildingMaxHp } from './state.js';
-import { scene, camera, updateLightingMood } from './scene.js';
-import { createHealthBar, updateHealthBar, setCityWindowsLit } from './meshes.js';
+import { scene, camera } from './scene.js';
+import { createHealthBar, updateHealthBar, createLairMesh } from './meshes.js';
 import { updateResourceUI, openUpgradePanel, closeUpgradePanel } from './ui.js';
 
 const enemies = [];
 const projectiles = [];
-const PEACE_DURATION = 45;
-const WARNING_THRESHOLD = 15;
-
-let waveNumber = 1;
-let waveTimer = PEACE_DURATION;
-let waveInProgress = false;
-let currentMood = 'day';
+export const lairs = [];
 
 const ENEMY_TYPES = {
-    raider:  { name: 'Рейдер',    color: 0x6a1b9a, scale: 1.0, hp: 60,  speed: 3.2, dmg: 18, gold: 10 },
-    thief:   { name: 'Воришка',   color: 0xffb300, scale: 0.8, hp: 38,  speed: 5.0, dmg: 12, gold: 15, preferLoot: true },
-    crusher: { name: 'Крушитель', color: 0xc62828, scale: 1.45, hp: 185, speed: 1.9, dmg: 45, gold: 25, preferWalls: true }
+    raider:  { color: 0x6a1b9a, scale: 1.0,  hp: 65,  speed: 3.1, dmg: 16, gold: 12 },
+    thief:   { color: 0xffb300, scale: 0.8,  hp: 40,  speed: 4.8, dmg: 12, gold: 16, preferLoot: true },
+    crusher: { color: 0xc62828, scale: 1.45, hp: 195, speed: 1.9, dmg: 42, gold: 28, preferWalls: true }
 };
 
 const THIEF_FLEE_MAT = new THREE.MeshLambertMaterial({ color: 0xff6f00 });
 const PROJ_MAT = new THREE.MeshBasicMaterial({ color: 0xffeb3b });
 const ENEMY_GEO = new THREE.ConeGeometry(0.6, 1.5, 6);
 const PROJ_GEO = new THREE.SphereGeometry(0.22, 6, 6);
+
+export function updateGoalBanner() {
+    const el = document.getElementById('goal-status');
+    if (!el) return;
+    const stage = state.monument ? state.monument.stage : 0;
+    if (stage >= 5 && lairs.length === 0) {
+        el.innerText = '🏆 ПОБЕДА! Земли освобождены, Монумент возведён!';
+        el.style.background = '#fff9c4';
+    } else {
+        el.innerText = `🏛️ Монумент: ${stage}/5 | 💀 Логова: ${lairs.length}`;
+    }
+}
+
+export function generateEnemyLairs() {
+    const spots = [
+        { gx: 10, gz: 10, hp: 600,  interval: 22 },
+        { gx: 28, gz: 28, hp: 800,  interval: 20 },
+        { gx: 3,  gz: 35, hp: 1400, interval: 18 },
+        { gx: 35, gz: 3,  hp: 1800, interval: 16 }
+    ];
+
+    spots.forEach((spot, idx) => {
+        const mesh = createLairMesh();
+        const pos = gridToWorld(spot.gx, spot.gz, 2, 2);
+        mesh.position.set(pos.x, 0, pos.z);
+
+        const hpBar = createHealthBar(3.2, 3.8);
+        mesh.add(hpBar);
+        scene.add(mesh);
+
+        const lairObj = {
+            id: idx + 1,
+            isLair: true,
+            gx: spot.gx,
+            gz: spot.gz,
+            w: 2,
+            h: 2,
+            hp: spot.hp,
+            maxHp: spot.hp,
+            spawnTimer: 12 + idx * 4,
+            spawnInterval: spot.interval,
+            mesh,
+            hpBar
+        };
+        lairs.push(lairObj);
+
+        for (let x = spot.gx; x < spot.gx + 2; x++) {
+            for (let z = spot.gz; z < spot.gz + 2; z++) {
+                state.gridData[x][z] = lairObj;
+            }
+        }
+    });
+    updateGoalBanner();
+}
 
 export function setBuildingBrokenState(building, isBroken) {
     building.isBroken = isBroken;
@@ -43,7 +91,6 @@ export function setBuildingBrokenState(building, isBroken) {
         }
     });
 }
-
 function destroyFortification(building) {
     if (state.selectedBuilding === building) closeUpgradePanel();
     scene.remove(building.mesh);
@@ -59,16 +106,35 @@ function destroyFortification(building) {
     updateResourceUI();
 }
 
+function destroyLair(lair) {
+    scene.remove(lair.mesh);
+    const idx = lairs.indexOf(lair);
+    if (idx > -1) lairs.splice(idx, 1);
+
+    for (let x = lair.gx; x < lair.gx + lair.w; x++) {
+        for (let z = lair.gz; z < lair.gz + lair.h; z++) {
+            if (state.gridData[x][z] === lair) state.gridData[x][z] = null;
+        }
+    }
+
+    state.resources.gold += 150;
+    state.resources.stone += 80;
+    updateResourceUI();
+    updateGoalBanner();
+    if (state.selectedBuilding && state.selectedBuilding.isMonument) {
+        openUpgradePanel(state.selectedBuilding);
+    }
+}
+
 function findTargetForEnemy(enemy) {
     let best = null;
     let bestScore = Infinity;
 
     state.buildingsList.forEach(b => {
-        if (b.type === 'road' || b.isBroken) return;
+        if (b.type === 'road' || b.isBroken || b.isMonument) return;
         const bPos = gridToWorld(b.gx, b.gz, b.w, b.h);
         let score = Math.hypot(bPos.x - enemy.mesh.position.x, bPos.z - enemy.mesh.position.z);
 
-        // Воришки предпочитают мирные и ресурсные постройки, Крушители — стены и башни
         if (enemy.preferLoot && b.type !== 'wall' && b.type !== 'tower') score *= 0.45;
         if (enemy.preferWalls && (b.type === 'wall' || b.type === 'tower')) score *= 0.45;
 
@@ -80,27 +146,20 @@ function findTargetForEnemy(enemy) {
     return best;
 }
 
-function spawnEnemy(waveNum) {
-    const halfWorld = (state.unlockedRadius * CELL_SIZE) + 4;
-    const side = Math.floor(Math.random() * 4);
-    const offset = (Math.random() * 2 - 1) * halfWorld;
-    let x = 0;
-    let z = 0;
-
-    if (side === 0) { x = offset; z = -halfWorld; }
-    else if (side === 1) { x = offset; z = halfWorld; }
-    else if (side === 2) { x = -halfWorld; z = offset; }
-    else { x = halfWorld; z = offset; }
+function spawnEnemyFromLair(lair) {
+    const lPos = gridToWorld(lair.gx, lair.gz, lair.w, lair.h);
+    const cityLevel = state.buildingsList.reduce((acc, b) => acc + (b.level || 1), 1);
+    const scaleFactor = 1 + Math.floor(cityLevel / 10) * 0.25;
 
     let typeKey = 'raider';
     const roll = Math.random();
-    if (waveNum >= 3 && roll < 0.28) typeKey = 'crusher';
-    else if (waveNum >= 2 && roll < 0.58) typeKey = 'thief';
+    if (cityLevel >= 15 && roll < 0.28) typeKey = 'crusher';
+    else if (cityLevel >= 6 && roll < 0.58) typeKey = 'thief';
 
     const cfg = ENEMY_TYPES[typeKey];
     const mesh = new THREE.Mesh(ENEMY_GEO, new THREE.MeshLambertMaterial({ color: cfg.color }));
     mesh.scale.set(cfg.scale, cfg.scale, cfg.scale);
-    mesh.position.set(x, 0.75 * cfg.scale, z);
+    mesh.position.set(lPos.x, 0.75 * cfg.scale, lPos.z);
     mesh.castShadow = true;
 
     const hpBar = createHealthBar(1.3, 1.35);
@@ -108,86 +167,42 @@ function spawnEnemy(waveNum) {
     mesh.add(hpBar);
     scene.add(mesh);
 
-    const hpMult = 1 + (waveNum - 1) * 0.35;
-    const maxHp = Math.round(cfg.hp * hpMult);
-
+    const maxHp = Math.round(cfg.hp * scaleFactor);
     enemies.push({
         mesh,
         hpBar,
         hp: maxHp,
         maxHp,
-        speed: cfg.speed + Math.min(waveNum * 0.08, 1.5),
-        damage: Math.round(cfg.dmg * hpMult),
-        rewardGold: cfg.gold + waveNum * 2,
+        speed: cfg.speed,
+        damage: Math.round(cfg.dmg * scaleFactor),
+        rewardGold: cfg.gold,
         preferLoot: Boolean(cfg.preferLoot),
         preferWalls: Boolean(cfg.preferWalls),
         attackCooldown: 0,
         fleeing: false,
-        fleeTarget: { x, z }
+        fleeTarget: { x: lPos.x, z: lPos.z }
     });
 }
-function launchWave() {
-    waveInProgress = true;
-    const count = 4 + waveNumber * 2;
-    for (let i = 0; i < count; i++) {
-        setTimeout(() => spawnEnemy(waveNumber), i * 650);
-    }
-}
-
-function updateWaveBanner() {
-    const statusEl = document.getElementById('wave-status');
-    if (!statusEl) return;
-
-    const hasBuildings = state.buildingsList.some(b => b.type !== 'road');
-    if (!hasBuildings && !waveInProgress) {
-        statusEl.className = 'stat';
-        statusEl.innerText = '🕊️ Постройте здание для старта';
-        return;
-    }
-
-    if (waveInProgress) {
-        statusEl.className = 'stat combat';
-        statusEl.innerText = `🌙 АТАКА! Волна ${waveNumber} (врагов: ${enemies.length})`;
-    } else if (waveTimer <= WARNING_THRESHOLD) {
-        statusEl.className = 'stat warning';
-        statusEl.innerText = `⚠️ ТРЕВОГА! Волна ${waveNumber} через ${Math.ceil(waveTimer)}с!`;
-    } else {
-        statusEl.className = 'stat';
-        statusEl.innerText = `☀️ Волна ${waveNumber} через ${Math.ceil(waveTimer)}с`;
-    }
-}
-
 export function updateCombat(dt) {
-    const hasBuildings = state.buildingsList.some(b => b.type !== 'road');
+    const playerBuildings = state.buildingsList.filter(b => b.type !== 'road' && !b.isMonument);
 
-    // Определяем фазу суток и зажигаем окна ночью
-    let targetMood = 'day';
-    if (waveInProgress) targetMood = 'night';
-    else if (hasBuildings && waveTimer <= WARNING_THRESHOLD) targetMood = 'warning';
-
-    if (targetMood !== currentMood) {
-        currentMood = targetMood;
-        setCityWindowsLit(currentMood === 'night');
-    }
-    updateLightingMood(currentMood, dt);
-
-    // Поворот HP-баров повреждённых зданий к камере
     state.buildingsList.forEach(b => {
         if (b.hpBar) b.hpBar.quaternion.copy(camera.quaternion);
     });
 
-    if (!waveInProgress) {
-        if (hasBuildings) {
-            waveTimer -= dt;
-            if (waveTimer <= 0) launchWave();
+    // 1. Спавн разбойников из активных логов
+    lairs.forEach(lair => {
+        updateHealthBar(lair.hpBar, lair.hp / lair.maxHp, camera);
+        if (playerBuildings.length === 0) return;
+
+        lair.spawnTimer -= dt;
+        if (lair.spawnTimer <= 0) {
+            lair.spawnTimer = lair.spawnInterval;
+            if (enemies.length < 18) spawnEnemyFromLair(lair);
         }
-        updateWaveBanner();
-        return;
-    }
+    });
 
-    updateWaveBanner();
-
-    // 1. Стрельба башен
+    // 2. Стрельба башен (по врагам или по ближайшему логову в радиусе)
     state.buildingsList.forEach(b => {
         if (b.type !== 'tower' || b.isBroken) return;
         const cfg = BUILDING_CONFIG.tower;
@@ -200,18 +215,32 @@ export function updateCombat(dt) {
 
         const tPos = gridToWorld(b.gx, b.gz, b.w, b.h);
         const range = cfg.baseRange + b.level * 0.25;
-        let targetEnemy = null;
+        let targetObj = null;
+        let isTargetLair = false;
         let minDist = range;
 
         enemies.forEach(en => {
             const d = Math.hypot(en.mesh.position.x - tPos.x, en.mesh.position.z - tPos.z);
             if (d <= minDist) {
                 minDist = d;
-                targetEnemy = en;
+                targetObj = en;
+                isTargetLair = false;
             }
         });
 
-        if (targetEnemy) {
+        if (!targetObj) {
+            lairs.forEach(lair => {
+                const lPos = gridToWorld(lair.gx, lair.gz, lair.w, lair.h);
+                const d = Math.hypot(lPos.x - tPos.x, lPos.z - tPos.z);
+                if (d <= minDist) {
+                    minDist = d;
+                    targetObj = lair;
+                    isTargetLair = true;
+                }
+            });
+        }
+
+        if (targetObj) {
             const eff = curS / reqS;
             const dmg = cfg.baseDamage * (1 + (b.level - 1) * 0.25) * eff;
             b.fireCooldown = 1.0;
@@ -219,26 +248,37 @@ export function updateCombat(dt) {
             const pMesh = new THREE.Mesh(PROJ_GEO, PROJ_MAT);
             pMesh.position.set(tPos.x, 3.8, tPos.z);
             scene.add(pMesh);
-            projectiles.push({ mesh: pMesh, target: targetEnemy, damage: dmg, speed: 22 });
+            projectiles.push({ mesh: pMesh, target: targetObj, isLair: isTargetLair, damage: dmg, speed: 22 });
         }
     });
 
-    // 2. Полёт снарядов
+    // 3. Полёт снарядов
     for (let i = projectiles.length - 1; i >= 0; i--) {
         const p = projectiles[i];
-        if (!enemies.includes(p.target)) {
+        const stillExists = p.isLair ? lairs.includes(p.target) : enemies.includes(p.target);
+        if (!stillExists) {
             scene.remove(p.mesh);
             projectiles.splice(i, 1);
             continue;
         }
-        const dx = p.target.mesh.position.x - p.mesh.position.x;
-        const dz = p.target.mesh.position.z - p.mesh.position.z;
+
+        const targetPos = p.isLair
+            ? gridToWorld(p.target.gx, p.target.gz, p.target.w, p.target.h)
+            : { x: p.target.mesh.position.x, z: p.target.mesh.position.z };
+
+        const dx = targetPos.x - p.mesh.position.x;
+        const dz = targetPos.z - p.mesh.position.z;
         const dist = Math.hypot(dx, dz);
 
-        if (dist < 0.6) {
+        if (dist < 0.7) {
             p.target.hp -= p.damage;
-            p.target.hpBar.visible = true;
-            updateHealthBar(p.target.hpBar, p.target.hp / p.target.maxHp, camera);
+            if (p.isLair) {
+                updateHealthBar(p.target.hpBar, p.target.hp / p.target.maxHp, camera);
+                if (p.target.hp <= 0) destroyLair(p.target);
+            } else {
+                p.target.hpBar.visible = true;
+                updateHealthBar(p.target.hpBar, p.target.hp / p.target.maxHp, camera);
+            }
             scene.remove(p.mesh);
             projectiles.splice(i, 1);
         } else {
@@ -247,7 +287,7 @@ export function updateCombat(dt) {
         }
     }
 
-    // 3. Движение и атаки врагов
+    // 4. Движение и атаки врагов
     for (let i = enemies.length - 1; i >= 0; i--) {
         const en = enemies[i];
         if (en.hpBar.visible) en.hpBar.quaternion.copy(camera.quaternion);
@@ -266,7 +306,7 @@ export function updateCombat(dt) {
             const dx = en.fleeTarget.x - en.mesh.position.x;
             const dz = en.fleeTarget.z - en.mesh.position.z;
             const dist = Math.hypot(dx, dz);
-            if (dist < 1.0 || Math.abs(en.mesh.position.x) > totalWorldSize / 2) {
+            if (dist < 1.2 || Math.abs(en.mesh.position.x) > totalWorldSize / 2) {
                 scene.remove(en.mesh);
                 enemies.splice(i, 1);
             } else {
@@ -322,15 +362,5 @@ export function updateCombat(dt) {
                 }
             }
         }
-    }
-
-    // 4. Завершение волны
-    if (waveInProgress && enemies.length === 0) {
-        waveInProgress = false;
-        state.resources.gold += 30 + waveNumber * 15;
-        waveNumber += 1;
-        waveTimer = PEACE_DURATION;
-        updateResourceUI();
-        updateWaveBanner();
     }
 }
