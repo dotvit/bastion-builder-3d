@@ -7,9 +7,11 @@ import { updateResourceUI, openUpgradePanel, closeUpgradePanel } from './ui.js';
 
 const enemies = [];
 const projectiles = [];
+const archers = [];
 export const lairs = [];
 
 let initialPeaceTimer = INITIAL_PEACE_SECONDS;
+let assaultOrdered = false;
 
 const ENEMY_TYPES = {
     raider:  { color: 0x6a1b9a, scale: 1.0,  hp: 65,  speed: 3.1, dmg: 16, gold: 12 },
@@ -19,9 +21,59 @@ const ENEMY_TYPES = {
 
 const THIEF_FLEE_MAT = new THREE.MeshLambertMaterial({ color: 0xff6f00 });
 const PROJ_MAT = new THREE.MeshBasicMaterial({ color: 0xffeb3b });
+const ARROW_MAT = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
+const ARCHER_BODY_MAT = new THREE.MeshLambertMaterial({ color: 0x2e7d32 });
+const ARCHER_HOOD_MAT = new THREE.MeshLambertMaterial({ color: 0x1b5e20 });
 const ENEMY_GEO = new THREE.ConeGeometry(0.6, 1.5, 6);
 const PROJ_GEO = new THREE.SphereGeometry(0.22, 6, 6);
 
+export function isAssaultActive() {
+    return assaultOrdered;
+}
+
+export function startLairAssault() {
+    if (archers.length === 0 || lairs.length === 0) return false;
+    assaultOrdered = true;
+    return true;
+}
+
+export function spawnPlayerArcher() {
+    const barracks = state.buildingsList.find(b => b.type === 'barracks' && !b.isBroken);
+    const spawnPos = barracks
+        ? gridToWorld(barracks.gx, barracks.gz, barracks.w, barracks.h)
+        : { x: 0, z: 0 };
+
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 2.4 + Math.random() * 1.2;
+    const x = spawnPos.x + Math.cos(angle) * dist;
+    const z = spawnPos.z + Math.sin(angle) * dist;
+
+    const group = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.9, 6), ARCHER_BODY_MAT);
+    body.position.y = 0.45;
+    body.castShadow = true;
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), ARCHER_HOOD_MAT);
+    head.position.y = 1.05;
+
+    const hpBar = createHealthBar(1.0, 1.45);
+    hpBar.visible = false;
+    group.add(body, head, hpBar);
+    group.position.set(x, 0, z);
+    scene.add(group);
+
+    archers.push({
+        mesh: group,
+        hpBar,
+        hp: 75,
+        maxHp: 75,
+        speed: 3.8,
+        damage: 14,
+        range: 9.0,
+        fireCooldown: Math.random() * 0.5,
+        campPos: { x, z }
+    });
+}
 export function updateGoalBanner() {
     const el = document.getElementById('goal-status');
     if (!el) return;
@@ -98,6 +150,7 @@ export function setBuildingBrokenState(building, isBroken) {
         }
     });
 }
+
 function destroyWall(building) {
     if (state.selectedBuilding === building) closeUpgradePanel();
     scene.remove(building.mesh);
@@ -124,18 +177,41 @@ function destroyLair(lair) {
         }
     }
 
+    if (lairs.length === 0) assaultOrdered = false;
+
     state.resources.gold += 150;
     state.resources.stone += 80;
     updateResourceUI();
     updateGoalBanner();
-    if (state.selectedBuilding && state.selectedBuilding.isMonument) {
-        openUpgradePanel(state.selectedBuilding);
-    }
+    if (state.selectedBuilding) openUpgradePanel(state.selectedBuilding);
+}
+
+function findNearestLair(x, z) {
+    let best = null;
+    let bestDist = Infinity;
+    lairs.forEach(l => {
+        const lPos = gridToWorld(l.gx, l.gz, l.w, l.h);
+        const d = Math.hypot(lPos.x - x, lPos.z - z);
+        if (d < bestDist) {
+            bestDist = d;
+            best = l;
+        }
+    });
+    return best;
 }
 
 function findTargetForEnemy(enemy) {
     let best = null;
     let bestScore = Infinity;
+
+    archers.forEach(ar => {
+        const d = Math.hypot(ar.mesh.position.x - enemy.mesh.position.x, ar.mesh.position.z - enemy.mesh.position.z);
+        if (d < 10 && d < bestScore) {
+            bestScore = d;
+            best = { isArcher: true, ref: ar };
+        }
+    });
+    if (best) return best;
 
     state.buildingsList.forEach(b => {
         if (b.type === 'road' || b.isBroken || b.isMonument) return;
@@ -147,7 +223,7 @@ function findTargetForEnemy(enemy) {
 
         if (score < bestScore) {
             bestScore = score;
-            best = b;
+            best = { isArcher: false, ref: b };
         }
     });
     return best;
@@ -202,7 +278,7 @@ export function updateCombat(dt) {
         updateGoalBanner();
     }
 
-    // 1. Спавн разбойников из активных логов после мирного времени
+    // 1. Спавн разбойников из логов
     lairs.forEach(lair => {
         updateHealthBar(lair.hpBar, lair.hp / lair.maxHp, camera);
         if (initialPeaceTimer > 0 || playerBuildings.length === 0) return;
@@ -214,7 +290,66 @@ export function updateCombat(dt) {
         }
     });
 
-    // 2. Стрельба укомплектованных башен (только если башня не сломана)
+    // 2. Действия отряда лучников игрока
+    for (let i = archers.length - 1; i >= 0; i--) {
+        const ar = archers[i];
+        if (ar.hpBar.visible) ar.hpBar.quaternion.copy(camera.quaternion);
+
+        if (ar.hp <= 0) {
+            scene.remove(ar.mesh);
+            archers.splice(i, 1);
+            state.resources.archers = archers.length;
+            if (archers.length === 0) assaultOrdered = false;
+            updateResourceUI();
+            continue;
+        }
+
+        ar.fireCooldown -= dt;
+
+        let nearEnemy = null;
+        let minEnDist = ar.range;
+        enemies.forEach(en => {
+            const d = Math.hypot(en.mesh.position.x - ar.mesh.position.x, en.mesh.position.z - ar.mesh.position.z);
+            if (d <= minEnDist) {
+                minEnDist = d;
+                nearEnemy = en;
+            }
+        });
+
+        if (nearEnemy) {
+            if (ar.fireCooldown <= 0) {
+                ar.fireCooldown = 1.1;
+                const pMesh = new THREE.Mesh(PROJ_GEO, ARROW_MAT);
+                pMesh.position.set(ar.mesh.position.x, 1.1, ar.mesh.position.z);
+                scene.add(pMesh);
+                projectiles.push({ mesh: pMesh, target: nearEnemy, isLair: false, damage: ar.damage, speed: 20 });
+            }
+            continue;
+        }
+
+        if (assaultOrdered && lairs.length > 0) {
+            const targetLair = findNearestLair(ar.mesh.position.x, ar.mesh.position.z);
+            if (targetLair) {
+                const lPos = gridToWorld(targetLair.gx, targetLair.gz, targetLair.w, targetLair.h);
+                const dx = lPos.x - ar.mesh.position.x;
+                const dz = lPos.z - ar.mesh.position.z;
+                const dist = Math.hypot(dx, dz);
+
+                if (dist > ar.range * 0.85) {
+                    ar.mesh.position.x += (dx / dist) * ar.speed * dt;
+                    ar.mesh.position.z += (dz / dist) * ar.speed * dt;
+                } else if (ar.fireCooldown <= 0) {
+                    ar.fireCooldown = 1.1;
+                    const pMesh = new THREE.Mesh(PROJ_GEO, ARROW_MAT);
+                    pMesh.position.set(ar.mesh.position.x, 1.1, ar.mesh.position.z);
+                    scene.add(pMesh);
+                    projectiles.push({ mesh: pMesh, target: targetLair, isLair: true, damage: ar.damage, speed: 20 });
+                }
+            }
+        }
+    }
+
+    // 3. Стрельба башен
     state.buildingsList.forEach(b => {
         if (b.type !== 'tower' || b.isBroken) return;
         const cfg = BUILDING_CONFIG.tower;
@@ -263,8 +398,7 @@ export function updateCombat(dt) {
             projectiles.push({ mesh: pMesh, target: targetObj, isLair: isTargetLair, damage: dmg, speed: 22 });
         }
     });
-
-    // 3. Полёт снарядов
+    // 4. Полёт снарядов
     for (let i = projectiles.length - 1; i >= 0; i--) {
         const p = projectiles[i];
         const stillExists = p.isLair ? lairs.includes(p.target) : enemies.includes(p.target);
@@ -299,7 +433,7 @@ export function updateCombat(dt) {
         }
     }
 
-    // 4. Движение и атаки врагов
+    // 5. Движение и атаки врагов
     for (let i = enemies.length - 1; i >= 0; i--) {
         const en = enemies[i];
         if (en.hpBar.visible) en.hpBar.quaternion.copy(camera.quaternion);
@@ -328,12 +462,34 @@ export function updateCombat(dt) {
             continue;
         }
 
-        const target = findTargetForEnemy(en);
-        if (!target) {
+        const targetWrap = findTargetForEnemy(en);
+        if (!targetWrap) {
             en.fleeing = true;
             continue;
         }
 
+        if (targetWrap.isArcher) {
+            const ar = targetWrap.ref;
+            const dx = ar.mesh.position.x - en.mesh.position.x;
+            const dz = ar.mesh.position.z - en.mesh.position.z;
+            const dist = Math.hypot(dx, dz);
+
+            if (dist > 1.1) {
+                en.mesh.position.x += (dx / dist) * en.speed * dt;
+                en.mesh.position.z += (dz / dist) * en.speed * dt;
+            } else {
+                en.attackCooldown -= dt;
+                if (en.attackCooldown <= 0) {
+                    en.attackCooldown = 1.0;
+                    ar.hp -= en.damage;
+                    ar.hpBar.visible = true;
+                    updateHealthBar(ar.hpBar, ar.hp / ar.maxHp, camera);
+                }
+            }
+            continue;
+        }
+
+        const target = targetWrap.ref;
         const tPos = gridToWorld(target.gx, target.gz, target.w, target.h);
         const dx = tPos.x - en.mesh.position.x;
         const dz = tPos.z - en.mesh.position.z;
