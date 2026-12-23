@@ -14,6 +14,7 @@ import {
 } from './economy.js';
 
 let selectionBox = null;
+let selectedRangeRing = null;
 
 function formatCostText(cost) {
     const parts = [];
@@ -81,6 +82,10 @@ export function closeUpgradePanel() {
         scene.remove(selectionBox);
         selectionBox = null;
     }
+    if (selectedRangeRing) {
+        scene.remove(selectedRangeRing);
+        selectedRangeRing = null;
+    }
 }
 export function openUpgradePanel(building) {
     state.selectedBuilding = building;
@@ -90,6 +95,11 @@ export function openUpgradePanel(building) {
     document.getElementById('upgrade-panel').classList.remove('hidden');
 
     if (selectionBox) scene.remove(selectionBox);
+    if (selectedRangeRing) {
+        scene.remove(selectedRangeRing);
+        selectedRangeRing = null;
+    }
+
     const boxW = building.w * CELL_SIZE;
     const boxD = building.h * CELL_SIZE;
     const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(boxW, 0.3, boxD));
@@ -97,6 +107,16 @@ export function openUpgradePanel(building) {
     const worldPos = gridToWorld(building.gx, building.gz, building.w, building.h);
     selectionBox.position.set(worldPos.x, 0.15, worldPos.z);
     scene.add(selectionBox);
+
+    if (building.type === 'tower' && !building.isBroken) {
+        const r = cfg.baseRange + building.level * 0.25;
+        const rGeo = new THREE.RingGeometry(r - 0.2, r, 48);
+        const rMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.3, side: THREE.DoubleSide });
+        selectedRangeRing = new THREE.Mesh(rGeo, rMat);
+        selectedRangeRing.rotation.x = -Math.PI / 2;
+        selectedRangeRing.position.set(worldPos.x, 0.08, worldPos.z);
+        scene.add(selectedRangeRing);
+    }
 
     const tier = Math.floor((building.level - 1) / 10) + 1;
     document.getElementById('upg-title').innerText = cfg.name;
@@ -137,7 +157,7 @@ export function openUpgradePanel(building) {
             ? `⚠️ Гарнизон: ${curS}/${reqS} воинов (нужны бойцы!)`
             : `⚔️ Гарнизон: ${curS}/${reqS} воинов`;
         workersEl.style.color = curS < reqS ? '#d32f2f' : '#2e7d32';
-        statEl.innerText = `Урон: ${(cfg.baseDamage * curMult * eff).toFixed(1)} | Дальность: ${(cfg.baseRange + building.level * 0.2).toFixed(1)}`;
+        statEl.innerText = `Урон: ${(cfg.baseDamage * curMult * eff).toFixed(1)} | Дальность: ${(cfg.baseRange + building.level * 0.25).toFixed(1)}`;
         nextEl.innerText = `Макс. урон на след. ур: ${(cfg.baseDamage * nextMult).toFixed(1)}`;
     } else if (building.type === 'wall') {
         workersEl.innerText = 'Фортификация (без персонала)';
@@ -217,6 +237,10 @@ export function initUIEvents(onToolSelected, onToolReset) {
 
         b.level += 1;
         b.hp = getBuildingMaxHp(b);
+        if (b.hpBar) {
+            b.mesh.remove(b.hpBar);
+            b.hpBar = null;
+        }
         applyBuildingVisualTier(b);
         updateResourceUI();
         openUpgradePanel(b);
