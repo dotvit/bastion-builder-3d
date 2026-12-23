@@ -212,6 +212,7 @@ export function initInputEvents() {
                 pendingCargo: 0,
                 assignedWorkers: 0,
                 assignedSoldiers: 0,
+                guardMesh: mesh.userData ? mesh.userData.guardMesh : null,
                 gx, gz,
                 w: state.currentTool.w,
                 h: state.currentTool.h,
@@ -226,7 +227,7 @@ export function initInputEvents() {
                 }
             }
 
-            if (currentTool.type === 'road') {
+            if (state.currentTool.type === 'road') {
                 refreshRoadsAround(gx, gz);
             }
         }
