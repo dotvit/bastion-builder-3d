@@ -1,621 +1,394 @@
 import * as THREE from 'three';
-import { MAX_GRID, CELL_SIZE, BUILDING_CONFIG, INITIAL_PEACE_SECONDS } from './config.js';
-import { state, worldToGrid, gridToWorld, totalWorldSize, getBuildingMaxHp } from './state.js';
+import { BUILDING_CONFIG, INITIAL_PEACE_SECONDS, MAX_GRID } from './config.js';
+import { state, gridToWorld, getBuildingMaxHp } from './state.js';
 import { scene, camera } from './scene.js';
-import { createHealthBar, updateHealthBar, createLairMesh } from './meshes.js';
-import { updateResourceUI, openUpgradePanel, closeUpgradePanel } from './ui.js';
+import { createLairMesh, createHealthBar, updateHealthBar } from './meshes.js';
+import { getTowerRequiredGarrison, recalculatePopulation } from './economy.js';
+import { updateResourceUI } from './ui.js';
+import { createEnemyMesh, animateEnemyMesh } from './enemies.js';
 
-const enemies = [];
-const projectiles = [];
-const archers = [];
 export const lairs = [];
-
-let initialPeaceTimer = INITIAL_PEACE_SECONDS;
-let assaultOrdered = false;
-
-const ENEMY_TYPES = {
-    raider:  { color: 0x6a1b9a, scale: 1.0,  hp: 65,  speed: 3.1, dmg: 16, gold: 12 },
-    thief:   { color: 0xffb300, scale: 0.8,  hp: 40,  speed: 4.8, dmg: 12, gold: 16, preferLoot: true },
-    crusher: { color: 0xc62828, scale: 1.45, hp: 195, speed: 1.9, dmg: 42, gold: 28, preferWalls: true }
-};
-
-const THIEF_FLEE_MAT = new THREE.MeshLambertMaterial({ color: 0xff6f00 });
-const PROJ_MAT = new THREE.MeshBasicMaterial({ color: 0xffeb3b });
-const ARROW_MAT = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
-const LAIR_ORB_MAT = new THREE.MeshBasicMaterial({ color: 0xe040fb });
-const ARCHER_BODY_MAT = new THREE.MeshLambertMaterial({ color: 0x2e7d32 });
-const ARCHER_HOOD_MAT = new THREE.MeshLambertMaterial({ color: 0x1b5e20 });
-const ENEMY_GEO = new THREE.ConeGeometry(0.6, 1.5, 6);
-const PROJ_GEO = new THREE.SphereGeometry(0.22, 6, 6);
+const enemies = [];
+const arrows = [];
+const archers = [];
+let activeAssaultLair = null;
+let waveNumber = 0;
+let waveTimer = INITIAL_PEACE_SECONDS;
 
 export function isAssaultActive() {
-    return assaultOrdered;
-}
-
-export function startLairAssault() {
-    if (archers.length === 0 || lairs.length === 0) return false;
-    assaultOrdered = true;
-    return true;
-}
-
-export function spawnPlayerArcher() {
-    const barracks = state.buildingsList.find(b => b.type === 'barracks' && !b.isBroken);
-    const spawnPos = barracks
-        ? gridToWorld(barracks.gx, barracks.gz, barracks.w, barracks.h)
-        : { x: 0, z: 0 };
-
-    const angle = Math.random() * Math.PI * 2;
-    const dist = 2.6 + Math.random() * 1.2;
-    const x = spawnPos.x + Math.cos(angle) * dist;
-    const z = spawnPos.z + Math.sin(angle) * dist;
-
-    const group = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.9, 6), ARCHER_BODY_MAT);
-    body.position.y = 0.45;
-    body.castShadow = true;
-
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), ARCHER_HOOD_MAT);
-    head.position.y = 1.05;
-
-    const hpBar = createHealthBar(1.0, 1.45);
-    hpBar.visible = false;
-    group.add(body, head, hpBar);
-    group.position.set(x, 0, z);
-    scene.add(group);
-
-    archers.push({
-        mesh: group,
-        hpBar,
-        hp: 75,
-        maxHp: 75,
-        speed: 3.8,
-        damage: 14,
-        range: 8.5,
-        fireCooldown: Math.random() * 0.5
-    });
-}
-
-function moveArcherWithAvoidance(ar, goalX, goalZ, dt) {
-    const ax = ar.mesh.position.x;
-    const az = ar.mesh.position.z;
-    let vx = goalX - ax;
-    let vz = goalZ - az;
-    const goalDist = Math.hypot(vx, vz);
-    if (goalDist > 0.01) {
-        vx /= goalDist;
-        vz /= goalDist;
-    }
-
-    // Проверка препятствий вокруг лучника (здания, стены, деревья, камни)
-    const { gx, gz } = worldToGrid(ax, az);
-    let avoidX = 0;
-    let avoidZ = 0;
-
-    for (let x = gx - 2; x <= gx + 2; x++) {
-        for (let z = gz - 2; z <= gz + 2; z++) {
-            if (x < 0 || x >= MAX_GRID || z < 0 || z >= MAX_GRID) continue;
-            const cell = state.gridData[x][z];
-            if (!cell || cell.type === 'road') continue;
-
-            const cPos = gridToWorld(x, z, 1, 1);
-            const dx = ax - cPos.x;
-            const dz = az - cPos.z;
-            const dist = Math.hypot(dx, dz);
-            const minClearance = CELL_SIZE * 0.68;
-
-            if (dist < minClearance && dist > 0.001) {
-                const push = (minClearance - dist) / minClearance;
-                const nx = dx / dist;
-                const nz = dz / dist;
-                // Отталкивание от стены + боковое скольжение вдоль препятствия
-                avoidX += nx * push * 2.2 - nz * push * 0.85;
-                avoidZ += nz * push * 2.2 + nx * push * 0.85;
-            }
-        }
-    }
-
-    // Лёгкое расталкивание между союзными лучниками, чтобы не слипались
-    archers.forEach(other => {
-        if (other === ar) return;
-        const dx = ax - other.mesh.position.x;
-        const dz = az - other.mesh.position.z;
-        const d = Math.hypot(dx, dz);
-        if (d < 0.85 && d > 0.001) {
-            avoidX += (dx / d) * 0.8;
-            avoidZ += (dz / d) * 0.8;
-        }
-    });
-
-    const moveX = vx + avoidX;
-    const moveZ = vz + avoidZ;
-    const len = Math.hypot(moveX, moveZ);
-    if (len > 0.01) {
-        ar.mesh.position.x += (moveX / len) * ar.speed * dt;
-        ar.mesh.position.z += (moveZ / len) * ar.speed * dt;
-    }
+    return activeAssaultLair !== null;
 }
 export function updateGoalBanner() {
     const el = document.getElementById('goal-status');
     if (!el) return;
     const stage = state.monument ? state.monument.stage : 0;
-
     if (stage >= 5 && lairs.length === 0) {
-        el.innerText = '🏆 ПОБЕДА! Земли освобождены, Монумент возведён!';
-        el.style.background = '#fff9c4';
-    } else if (initialPeaceTimer > 0) {
-        const mins = Math.floor(initialPeaceTimer / 60);
-        const secs = Math.ceil(initialPeaceTimer % 60).toString().padStart(2, '0');
-        el.innerText = `🕊️ Мир: ${mins}:${secs} | 🏛️ ${stage}/5 | 💀 ${lairs.length}`;
-    } else {
-        el.innerText = `🏛️ Монумент: ${stage}/5 | 💀 Логова: ${lairs.length}`;
+        el.innerText = '🏆 ПОБЕДА! Монумент 5/5 и 0 логов!';
+        el.style.background = '#2e7d32';
+        return;
     }
+    const timerText = waveNumber === 0 ? ` | 🛡️ Мир: ${Math.ceil(waveTimer)}с` : ` | 🌊 Волна ${waveNumber}: ${Math.ceil(waveTimer)}с`;
+    el.innerText = `🏛️ Монумент: ${stage}/5 | 💀 Логова: ${lairs.length}${timerText}`;
 }
-
+export function setBuildingBrokenState(b, broken) {
+    if (b.isBroken === broken) return;
+    b.isBroken = broken;
+    b.mesh.traverse(child => {
+        if (child.isMesh && child.material && child.parent !== b.hpBar) {
+            if (broken) {
+                child.userData.origColor = child.material.color.getHex();
+                child.material = child.material.clone();
+                child.material.color.setHex(0x3e2723);
+            } else if (child.userData.origColor !== undefined) {
+                child.material.color.setHex(child.userData.origColor);
+            }
+        }
+    });
+    if (!broken && b.hpBar) {
+        b.mesh.remove(b.hpBar);
+        b.hpBar = null;
+    }
+    recalculatePopulation();
+    updateResourceUI();
+}
 export function generateEnemyLairs() {
-    const spots = [
-        { gx: 12, gz: 12, hp: 600,  interval: 24, dmg: 18 },
-        { gx: 34, gz: 34, hp: 800,  interval: 22, dmg: 22 },
-        { gx: 4,  gz: 42, hp: 1400, interval: 20, dmg: 26 },
-        { gx: 42, gz: 4,  hp: 1800, interval: 18, dmg: 32 }
-    ];
-
-    spots.forEach((spot, idx) => {
+    const coords = [[4, 4], [40, 4], [4, 40], [40, 40]];
+    coords.forEach(([gx, gz]) => {
         const mesh = createLairMesh();
-        const pos = gridToWorld(spot.gx, spot.gz, 2, 2);
+        const pos = gridToWorld(gx, gz, 3, 3);
         mesh.position.set(pos.x, 0, pos.z);
-
-        const hpBar = createHealthBar(3.2, 3.8);
+        const hpBar = createHealthBar(3.2, 4.2);
         mesh.add(hpBar);
         scene.add(mesh);
-
         const lairObj = {
-            id: idx + 1,
             isLair: true,
-            gx: spot.gx,
-            gz: spot.gz,
-            w: 2,
-            h: 2,
-            hp: spot.hp,
-            maxHp: spot.hp,
-            damage: spot.dmg,
-            range: 10.5,
-            fireCooldown: 0,
-            spawnTimer: 10 + idx * 5,
-            spawnInterval: spot.interval,
-            mesh,
-            hpBar
+            gx, gz,
+            w: 3, h: 3,
+            hp: 450,
+            maxHp: 450,
+            hpBar,
+            mesh
         };
         lairs.push(lairObj);
-
-        for (let x = spot.gx; x < spot.gx + 2; x++) {
-            for (let z = spot.gz; z < spot.gz + 2; z++) {
+        for (let x = gx; x < gx + 3; x++) {
+            for (let z = gz; z < gz + 3; z++) {
                 state.gridData[x][z] = lairObj;
             }
         }
     });
     updateGoalBanner();
 }
-
-export function setBuildingBrokenState(building, isBroken) {
-    building.isBroken = isBroken;
-    if (building.hpBar) {
-        building.mesh.remove(building.hpBar);
-        building.hpBar = null;
-    }
-    building.mesh.traverse(child => {
-        if (child.isMesh && child.material && !child.userData.isWindow && !child.parent?.userData?.fill) {
-            if (!child.userData.origColor) {
-                child.userData.origColor = child.material.color.getHex();
-            }
-            const mat = child.material.clone();
-            mat.color.setHex(isBroken ? 0x37474f : child.userData.origColor);
-            child.material = mat;
-        }
-    });
-}
-
-function destroyWall(building) {
-    if (state.selectedBuilding === building) closeUpgradePanel();
-    scene.remove(building.mesh);
-
-    const idx = state.buildingsList.indexOf(building);
-    if (idx > -1) state.buildingsList.splice(idx, 1);
-
-    for (let x = building.gx; x < building.gx + building.w; x++) {
-        for (let z = building.gz; z < building.gz + building.h; z++) {
-            if (state.gridData[x][z] === building) state.gridData[x][z] = null;
-        }
-    }
-    updateResourceUI();
-}
-
-function destroyLair(lair) {
-    scene.remove(lair.mesh);
-    const idx = lairs.indexOf(lair);
-    if (idx > -1) lairs.splice(idx, 1);
-
-    for (let x = lair.gx; x < lair.gx + lair.w; x++) {
-        for (let z = lair.gz; z < lair.gz + lair.h; z++) {
-            if (state.gridData[x][z] === lair) state.gridData[x][z] = null;
-        }
-    }
-
-    if (lairs.length === 0) assaultOrdered = false;
-
-    state.resources.gold += 150;
-    state.resources.stone += 80;
-    updateResourceUI();
-    updateGoalBanner();
-    if (state.selectedBuilding) openUpgradePanel(state.selectedBuilding);
-}
-
-function findNearestLair(x, z) {
-    let best = null;
-    let bestDist = Infinity;
-    lairs.forEach(l => {
-        const lPos = gridToWorld(l.gx, l.gz, l.w, l.h);
-        const d = Math.hypot(lPos.x - x, lPos.z - z);
-        if (d < bestDist) {
-            bestDist = d;
-            best = l;
-        }
-    });
-    return best;
-}
-
-function findTargetForEnemy(enemy) {
-    let best = null;
-    let bestScore = Infinity;
-
-    archers.forEach(ar => {
-        const d = Math.hypot(ar.mesh.position.x - enemy.mesh.position.x, ar.mesh.position.z - enemy.mesh.position.z);
-        if (d < 10 && d < bestScore) {
-            bestScore = d;
-            best = { isArcher: true, ref: ar };
-        }
-    });
-    if (best) return best;
-
-    state.buildingsList.forEach(b => {
-        if (b.type === 'road' || b.isBroken || b.isMonument) return;
-        const bPos = gridToWorld(b.gx, b.gz, b.w, b.h);
-        let score = Math.hypot(bPos.x - enemy.mesh.position.x, bPos.z - enemy.mesh.position.z);
-
-        if (enemy.preferLoot && b.type !== 'wall' && b.type !== 'tower') score *= 0.45;
-        if (enemy.preferWalls && (b.type === 'wall' || b.type === 'tower')) score *= 0.45;
-
-        if (score < bestScore) {
-            bestScore = score;
-            best = { isArcher: false, ref: b };
-        }
-    });
-    return best;
-}
-
-function spawnEnemyFromLair(lair) {
-    const lPos = gridToWorld(lair.gx, lair.gz, lair.w, lair.h);
-    const cityLevel = state.buildingsList.reduce((acc, b) => acc + (b.level || 1), 1);
-    const scaleFactor = 1 + Math.floor(cityLevel / 10) * 0.25;
-
-    let typeKey = 'raider';
-    const roll = Math.random();
-    if (cityLevel >= 15 && roll < 0.28) typeKey = 'crusher';
-    else if (cityLevel >= 6 && roll < 0.58) typeKey = 'thief';
-
-    const cfg = ENEMY_TYPES[typeKey];
-    const mesh = new THREE.Mesh(ENEMY_GEO, new THREE.MeshLambertMaterial({ color: cfg.color }));
-    mesh.scale.set(cfg.scale, cfg.scale, cfg.scale);
-    mesh.position.set(lPos.x, 0.75 * cfg.scale, lPos.z);
-    mesh.castShadow = true;
-
-    const hpBar = createHealthBar(1.3, 1.35);
-    hpBar.visible = false;
+function spawnEnemy(pos) {
+    const mesh = createEnemyMesh(waveNumber);
+    mesh.position.set(pos.x, 0, pos.z);
+    const role = mesh.userData.role;
+    const hpMult = role === 'brute' ? 1.8 : (role === 'shaman' ? 0.85 : 1.0);
+    const dmgMult = role === 'brute' ? 1.6 : 1.0;
+    const spdMult = role === 'brute' ? 0.78 : 1.05;
+    const maxHp = Math.round((45 + waveNumber * 12) * hpMult);
+    const hpBar = createHealthBar(role === 'brute' ? 1.3 : 0.95, role === 'brute' ? 1.85 : 1.45);
     mesh.add(hpBar);
     scene.add(mesh);
-
-    const maxHp = Math.round(cfg.hp * scaleFactor);
     enemies.push({
         mesh,
         hpBar,
         hp: maxHp,
         maxHp,
-        speed: cfg.speed,
-        damage: Math.round(cfg.dmg * scaleFactor),
-        rewardGold: cfg.gold,
-        preferLoot: Boolean(cfg.preferLoot),
-        preferWalls: Boolean(cfg.preferWalls),
-        attackCooldown: 0,
-        fleeing: false,
-        fleeTarget: { x: lPos.x, z: lPos.z }
+        speed: (2.8 + Math.min(waveNumber * 0.1, 1.2)) * spdMult,
+        damage: Math.round((8 + waveNumber * 2) * dmgMult),
+        attackCooldown: 0
     });
 }
+function spawnWave() {
+    if (lairs.length === 0) return;
+    waveNumber += 1;
+    const lair = lairs[Math.floor(Math.random() * lairs.length)];
+    const origin = gridToWorld(lair.gx, lair.gz, 3, 3);
+    const count = 2 + waveNumber;
+    for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2;
+        spawnEnemy({
+            x: origin.x + Math.cos(angle) * 3.5,
+            z: origin.z + Math.sin(angle) * 3.5
+        });
+    }
+}
+export function spawnPlayerArcher() {
+    const barracks = state.buildingsList.find(b => b.type === 'barracks' && !b.isBroken);
+    const origin = barracks ? gridToWorld(barracks.gx, barracks.gz, barracks.w, barracks.h) : { x: 0, z: 0 };
+    const group = new THREE.Group();
+    const body = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.22, 0.75, 6),
+        new THREE.MeshLambertMaterial({ color: 0x2e7d32 })
+    );
+    body.position.y = 0.375;
+    body.castShadow = true;
+    const hood = new THREE.Mesh(
+        new THREE.ConeGeometry(0.22, 0.35, 6),
+        new THREE.MeshLambertMaterial({ color: 0x1b5e20 })
+    );
+    hood.position.y = 0.88;
+    const bow = new THREE.Mesh(
+        new THREE.TorusGeometry(0.26, 0.03, 5, 10, Math.PI),
+        new THREE.MeshLambertMaterial({ color: 0x5d4037 })
+    );
+    bow.position.set(0.18, 0.48, 0.15);
+    bow.rotation.y = Math.PI / 2;
+    group.add(body, hood, bow);
+    const offsetAngle = Math.random() * Math.PI * 2;
+    const homeX = origin.x + Math.cos(offsetAngle) * 2.8;
+    const homeZ = origin.z + Math.sin(offsetAngle) * 2.8;
+    group.position.set(homeX, 0, homeZ);
+    scene.add(group);
+    archers.push({
+        mesh: group,
+        homePos: new THREE.Vector3(homeX, 0, homeZ),
+        speed: 4.2,
+        range: 9.5,
+        damage: 14,
+        cooldown: 0
+    });
+}
+export function startLairAssault() {
+    if (archers.length === 0 || lairs.length === 0 || activeAssaultLair) return false;
+    const refPos = archers[0].mesh.position;
+    let nearest = null;
+    let bestDist = Infinity;
+    lairs.forEach(l => {
+        const lPos = gridToWorld(l.gx, l.gz, 3, 3);
+        const d = Math.hypot(lPos.x - refPos.x, lPos.z - refPos.z);
+        if (d < bestDist) {
+            bestDist = d;
+            nearest = l;
+        }
+    });
+    if (!nearest) return false;
+    activeAssaultLair = nearest;
+    const lPos = gridToWorld(nearest.gx, nearest.gz, 3, 3);
+    const defenders = 3 + waveNumber;
+    for (let i = 0; i < defenders; i++) {
+        const a = (i / defenders) * Math.PI * 2;
+        spawnEnemy({
+            x: lPos.x + Math.cos(a) * 3.8,
+            z: lPos.z + Math.sin(a) * 3.8
+        });
+    }
+    return true;
+}
+function fireArrow(startPos, targetObj, damage) {
+    const arrowMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.04, 0.04, 0.7, 5),
+        new THREE.MeshBasicMaterial({ color: 0xffeb3b })
+    );
+    arrowMesh.rotation.x = Math.PI / 2;
+    arrowMesh.position.copy(startPos);
+    scene.add(arrowMesh);
+    arrows.push({ mesh: arrowMesh, target: targetObj, damage, speed: 24 });
+}
+function findNearestTargetForEnemy(enemyPos) {
+    let bestTarget = null;
+    let bestScore = Infinity;
+    archers.forEach(a => {
+        const d = Math.hypot(a.mesh.position.x - enemyPos.x, a.mesh.position.z - enemyPos.z);
+        if (d < 12 && d < bestScore) {
+            bestScore = d;
+            bestTarget = { isArcher: true, ref: a, x: a.mesh.position.x, z: a.mesh.position.z, reach: 1.3 };
+        }
+    });
+    if (bestTarget) return bestTarget;
+    state.buildingsList.forEach(b => {
+        if (b.isBroken || b.isMonument || b.isLair || b.type === 'road') return;
+        const bPos = gridToWorld(b.gx, b.gz, b.w, b.h);
+        const d = Math.hypot(bPos.x - enemyPos.x, bPos.z - enemyPos.z);
+        const score = b.type === 'wall' ? d * 0.65 : d;
+        if (score < bestScore) {
+            bestScore = score;
+            bestTarget = { isArcher: false, ref: b, x: bPos.x, z: bPos.z, reach: b.w * 1.1 + 0.9 };
+        }
+    });
+    return bestTarget;
+}
+function destroyLair(lair) {
+    const idx = lairs.indexOf(lair);
+    if (idx > -1) lairs.splice(idx, 1);
+    scene.remove(lair.mesh);
+    for (let x = lair.gx; x < lair.gx + 3; x++) {
+        for (let z = lair.gz; z < lair.gz + 3; z++) {
+            if (x >= 0 && x < MAX_GRID && z >= 0 && z < MAX_GRID) {
+                state.gridData[x][z] = null;
+            }
+        }
+    }
+    state.resources.gold += 120;
+    state.resources.stone += 60;
+    updateResourceUI();
+    updateGoalBanner();
+}
 export function updateCombat(dt) {
-    const playerBuildings = state.buildingsList.filter(b => b.type !== 'road' && !b.isMonument);
-
-    state.buildingsList.forEach(b => {
-        if (b.hpBar) b.hpBar.quaternion.copy(camera.quaternion);
-    });
-
-    if (initialPeaceTimer > 0) {
-        initialPeaceTimer = Math.max(0, initialPeaceTimer - dt);
-        updateGoalBanner();
-    }
-
-    // 1. Спавн разбойников И ответная стрельба кристалла логова по лучникам
-    lairs.forEach(lair => {
-        updateHealthBar(lair.hpBar, lair.hp / lair.maxHp, camera);
-
-        lair.fireCooldown = (lair.fireCooldown || 0) - dt;
-        if (lair.fireCooldown <= 0 && archers.length > 0) {
-            const lPos = gridToWorld(lair.gx, lair.gz, lair.w, lair.h);
-            let nearArcher = null;
-            let minDist = lair.range;
-
-            archers.forEach(ar => {
-                const d = Math.hypot(ar.mesh.position.x - lPos.x, ar.mesh.position.z - lPos.z);
-                if (d <= minDist) {
-                    minDist = d;
-                    nearArcher = ar;
-                }
-            });
-
-            if (nearArcher) {
-                lair.fireCooldown = 1.6;
-                const pMesh = new THREE.Mesh(PROJ_GEO, LAIR_ORB_MAT);
-                pMesh.position.set(lPos.x, 2.7, lPos.z);
-                scene.add(pMesh);
-                projectiles.push({ mesh: pMesh, target: nearArcher, kind: 'archer', damage: lair.damage, speed: 18 });
-            }
-        }
-
-        if (initialPeaceTimer > 0 || playerBuildings.length === 0) return;
-
-        lair.spawnTimer -= dt;
-        if (lair.spawnTimer <= 0) {
-            lair.spawnTimer = lair.spawnInterval;
-            if (enemies.length < 18) spawnEnemyFromLair(lair);
-        }
-    });
-
-    // 2. Действия отряда лучников с обходом зданий
-    for (let i = archers.length - 1; i >= 0; i--) {
-        const ar = archers[i];
-        if (ar.hpBar.visible) ar.hpBar.quaternion.copy(camera.quaternion);
-
-        if (ar.hp <= 0) {
-            scene.remove(ar.mesh);
-            archers.splice(i, 1);
-            state.resources.archers = archers.length;
-            if (archers.length === 0) assaultOrdered = false;
-            updateResourceUI();
-            continue;
-        }
-
-        ar.fireCooldown -= dt;
-
-        let nearEnemy = null;
-        let minEnDist = ar.range;
-        enemies.forEach(en => {
-            const d = Math.hypot(en.mesh.position.x - ar.mesh.position.x, en.mesh.position.z - ar.mesh.position.z);
-            if (d <= minEnDist) {
-                minEnDist = d;
-                nearEnemy = en;
-            }
-        });
-
-        if (nearEnemy) {
-            if (ar.fireCooldown <= 0) {
-                ar.fireCooldown = 1.1;
-                const pMesh = new THREE.Mesh(PROJ_GEO, ARROW_MAT);
-                pMesh.position.set(ar.mesh.position.x, 1.1, ar.mesh.position.z);
-                scene.add(pMesh);
-                projectiles.push({ mesh: pMesh, target: nearEnemy, kind: 'enemy', damage: ar.damage, speed: 20 });
-            }
-            continue;
-        }
-
-        if (assaultOrdered && lairs.length > 0) {
-            const targetLair = findNearestLair(ar.mesh.position.x, ar.mesh.position.z);
-            if (targetLair) {
-                const lPos = gridToWorld(targetLair.gx, targetLair.gz, targetLair.w, targetLair.h);
-                const dist = Math.hypot(lPos.x - ar.mesh.position.x, lPos.z - ar.mesh.position.z);
-
-                if (dist > ar.range * 0.85) {
-                    moveArcherWithAvoidance(ar, lPos.x, lPos.z, dt);
-                } else if (ar.fireCooldown <= 0) {
-                    ar.fireCooldown = 1.1;
-                    const pMesh = new THREE.Mesh(PROJ_GEO, ARROW_MAT);
-                    pMesh.position.set(ar.mesh.position.x, 1.1, ar.mesh.position.z);
-                    scene.add(pMesh);
-                    projectiles.push({ mesh: pMesh, target: targetLair, kind: 'lair', damage: ar.damage, speed: 20 });
-                }
-            }
+    if (lairs.length > 0) {
+        waveTimer -= dt;
+        if (waveTimer <= 0) {
+            spawnWave();
+            waveTimer = 50;
         }
     }
-    // 3. Стрельба башен
-    state.buildingsList.forEach(b => {
-        if (b.type !== 'tower' || b.isBroken) return;
-        const cfg = BUILDING_CONFIG.tower;
-        const reqS = cfg.baseGarrison + Math.floor((b.level - 1) / cfg.garrisonStepLvl);
-        const curS = b.assignedSoldiers || 0;
-        if (curS <= 0) return;
-
-        b.fireCooldown = (b.fireCooldown || 0) - dt;
-        if (b.fireCooldown > 0) return;
-
-        const tPos = gridToWorld(b.gx, b.gz, b.w, b.h);
-        const range = cfg.baseRange + b.level * 0.25;
-        let targetObj = null;
-        let targetKind = 'enemy';
-        let minDist = range;
-
-        enemies.forEach(en => {
-            const d = Math.hypot(en.mesh.position.x - tPos.x, en.mesh.position.z - tPos.z);
-            if (d <= minDist) {
-                minDist = d;
-                targetObj = en;
-                targetKind = 'enemy';
-            }
-        });
-
-        if (!targetObj) {
-            lairs.forEach(lair => {
-                const lPos = gridToWorld(lair.gx, lair.gz, lair.w, lair.h);
-                const d = Math.hypot(lPos.x - tPos.x, lPos.z - tPos.z);
-                if (d <= minDist) {
-                    minDist = d;
-                    targetObj = lair;
-                    targetKind = 'lair';
-                }
-            });
-        }
-
-        if (targetObj) {
-            const eff = curS / reqS;
-            const dmg = cfg.baseDamage * (1 + (b.level - 1) * 0.25) * eff;
-            b.fireCooldown = 1.0;
-
-            const pMesh = new THREE.Mesh(PROJ_GEO, PROJ_MAT);
-            pMesh.position.set(tPos.x, 3.8, tPos.z);
-            scene.add(pMesh);
-            projectiles.push({ mesh: pMesh, target: targetObj, kind: targetKind, damage: dmg, speed: 22 });
-        }
-    });
-
-    // 4. Полёт снарядов (игрока и логов)
-    for (let i = projectiles.length - 1; i >= 0; i--) {
-        const p = projectiles[i];
-        const stillExists = p.kind === 'lair'
-            ? lairs.includes(p.target)
-            : (p.kind === 'archer' ? archers.includes(p.target) : enemies.includes(p.target));
-
-        if (!stillExists) {
-            scene.remove(p.mesh);
-            projectiles.splice(i, 1);
-            continue;
-        }
-
-        const targetPos = p.kind === 'lair'
-            ? gridToWorld(p.target.gx, p.target.gz, p.target.w, p.target.h)
-            : { x: p.target.mesh.position.x, z: p.target.mesh.position.z };
-
-        const dx = targetPos.x - p.mesh.position.x;
-        const dz = targetPos.z - p.mesh.position.z;
-        const dist = Math.hypot(dx, dz);
-
-        if (dist < 0.7) {
-            p.target.hp -= p.damage;
-            if (p.kind === 'lair') {
-                updateHealthBar(p.target.hpBar, p.target.hp / p.target.maxHp, camera);
-                if (p.target.hp <= 0) destroyLair(p.target);
-            } else {
-                p.target.hpBar.visible = true;
-                updateHealthBar(p.target.hpBar, p.target.hp / p.target.maxHp, camera);
-            }
-            scene.remove(p.mesh);
-            projectiles.splice(i, 1);
-        } else {
-            p.mesh.position.x += (dx / dist) * p.speed * dt;
-            p.mesh.position.z += (dz / dist) * p.speed * dt;
-        }
+    updateGoalBanner();
+    if (activeAssaultLair && !lairs.includes(activeAssaultLair)) {
+        activeAssaultLair = null;
     }
-
-    // 5. Движение и атаки врагов
+    while (archers.length > (state.resources.archers || 0)) {
+        const rem = archers.pop();
+        scene.remove(rem.mesh);
+    }
     for (let i = enemies.length - 1; i >= 0; i--) {
-        const en = enemies[i];
-        if (en.hpBar.visible) en.hpBar.quaternion.copy(camera.quaternion);
-
-        if (en.hp <= 0) {
-            if (!en.fleeing) {
-                state.resources.gold += en.rewardGold;
-                updateResourceUI();
-            }
-            scene.remove(en.mesh);
-            enemies.splice(i, 1);
-            continue;
-        }
-
-        if (en.fleeing) {
-            const dx = en.fleeTarget.x - en.mesh.position.x;
-            const dz = en.fleeTarget.z - en.mesh.position.z;
-            const dist = Math.hypot(dx, dz);
-            if (dist < 1.2 || Math.abs(en.mesh.position.x) > totalWorldSize / 2) {
-                scene.remove(en.mesh);
-                enemies.splice(i, 1);
-            } else {
-                en.mesh.position.x += (dx / dist) * (en.speed * 1.15) * dt;
-                en.mesh.position.z += (dz / dist) * (en.speed * 1.15) * dt;
-            }
-            continue;
-        }
-
-        const targetWrap = findTargetForEnemy(en);
-        if (!targetWrap) {
-            en.fleeing = true;
-            continue;
-        }
-
-        if (targetWrap.isArcher) {
-            const ar = targetWrap.ref;
-            const dx = ar.mesh.position.x - en.mesh.position.x;
-            const dz = ar.mesh.position.z - en.mesh.position.z;
-            const dist = Math.hypot(dx, dz);
-
-            if (dist > 1.1) {
-                en.mesh.position.x += (dx / dist) * en.speed * dt;
-                en.mesh.position.z += (dz / dist) * en.speed * dt;
-            } else {
-                en.attackCooldown -= dt;
-                if (en.attackCooldown <= 0) {
-                    en.attackCooldown = 1.0;
-                    ar.hp -= en.damage;
-                    ar.hpBar.visible = true;
-                    updateHealthBar(ar.hpBar, ar.hp / ar.maxHp, camera);
-                }
-            }
-            continue;
-        }
-
-        const target = targetWrap.ref;
-        const tPos = gridToWorld(target.gx, target.gz, target.w, target.h);
-        const dx = tPos.x - en.mesh.position.x;
-        const dz = tPos.z - en.mesh.position.z;
+        const e = enemies[i];
+        updateHealthBar(e.hpBar, e.hp / e.maxHp, camera);
+        const target = findNearestTargetForEnemy(e.mesh.position);
+        if (!target) continue;
+        const dx = target.x - e.mesh.position.x;
+        const dz = target.z - e.mesh.position.z;
         const dist = Math.hypot(dx, dz);
-        const hitRadius = (Math.max(target.w, target.h) * CELL_SIZE) * 0.55 + 0.6;
-
-        if (dist > hitRadius) {
-            en.mesh.position.x += (dx / dist) * en.speed * dt;
-            en.mesh.position.z += (dz / dist) * en.speed * dt;
-        } else {
-            en.attackCooldown -= dt;
-            if (en.attackCooldown <= 0) {
-                en.attackCooldown = 1.0;
-                const maxHp = getBuildingMaxHp(target);
-                target.hp = (target.hp ?? maxHp) - en.damage;
-
-                if (!target.hpBar) {
-                    target.hpBar = createHealthBar(target.w * CELL_SIZE * 0.9, target.type === 'wall' ? 2.4 : 4.2);
-                    target.mesh.add(target.hpBar);
-                }
-                updateHealthBar(target.hpBar, target.hp / maxHp, camera);
-
-                if (target.hp <= 0) {
-                    if (target.type === 'wall') {
-                        destroyWall(target);
-                    } else {
-                        target.hp = 0;
-                        setBuildingBrokenState(target, true);
-                        state.resources.gold = Math.floor(state.resources.gold * 0.9);
-                        state.resources.wood = Math.floor(state.resources.wood * 0.9);
-                        state.resources.stone = Math.floor(state.resources.stone * 0.9);
+        e.mesh.rotation.y = Math.atan2(dx, dz);
+        if (dist <= target.reach) {
+            animateEnemyMesh(e.mesh, dt, true);
+            e.attackCooldown -= dt;
+            if (e.attackCooldown <= 0) {
+                e.attackCooldown = 1.2;
+                if (target.isArcher) {
+                    const aIdx = archers.indexOf(target.ref);
+                    if (aIdx > -1) {
+                        scene.remove(target.ref.mesh);
+                        archers.splice(aIdx, 1);
+                        state.resources.archers = Math.max(0, (state.resources.archers || 0) - 1);
                         updateResourceUI();
-                        if (state.selectedBuilding === target) openUpgradePanel(target);
-
-                        en.fleeing = true;
-                        en.mesh.material = THIEF_FLEE_MAT;
+                    }
+                } else {
+                    const b = target.ref;
+                    const maxHp = getBuildingMaxHp(b);
+                    if (b.hp === undefined) b.hp = maxHp;
+                    b.hp -= e.damage;
+                    if (!b.hpBar) {
+                        b.hpBar = createHealthBar(b.w * 1.6, b.w * 1.5 + 1.2);
+                        b.mesh.add(b.hpBar);
+                    }
+                    updateHealthBar(b.hpBar, b.hp / maxHp, camera);
+                    if (b.hp <= 0) {
+                        b.hp = 0;
+                        setBuildingBrokenState(b, true);
                     }
                 }
             }
+        } else {
+            animateEnemyMesh(e.mesh, dt, false);
+            e.mesh.position.x += (dx / dist) * e.speed * dt;
+            e.mesh.position.z += (dz / dist) * e.speed * dt;
+        }
+    }
+    archers.forEach(a => {
+        a.cooldown = Math.max(0, a.cooldown - dt);
+        let targetObj = null;
+        let targetPos = null;
+        let minDist = Infinity;
+        enemies.forEach(e => {
+            const d = Math.hypot(e.mesh.position.x - a.mesh.position.x, e.mesh.position.z - a.mesh.position.z);
+            if (d < minDist) {
+                minDist = d;
+                targetObj = { isEnemy: true, ref: e };
+                targetPos = e.mesh.position;
+            }
+        });
+        if (!targetObj && activeAssaultLair) {
+            const lPos = gridToWorld(activeAssaultLair.gx, activeAssaultLair.gz, 3, 3);
+            minDist = Math.hypot(lPos.x - a.mesh.position.x, lPos.z - a.mesh.position.z);
+            targetObj = { isLair: true, ref: activeAssaultLair };
+            targetPos = new THREE.Vector3(lPos.x, 1.5, lPos.z);
+        }
+        if (targetObj && (minDist <= 16 || activeAssaultLair)) {
+            const dx = targetPos.x - a.mesh.position.x;
+            const dz = targetPos.z - a.mesh.position.z;
+            a.mesh.rotation.y = Math.atan2(dx, dz);
+            const stopRange = targetObj.isLair ? 6.5 : a.range;
+            if (minDist > stopRange) {
+                a.mesh.position.x += (dx / minDist) * a.speed * dt;
+                a.mesh.position.z += (dz / minDist) * a.speed * dt;
+            } else if (a.cooldown <= 0) {
+                a.cooldown = 1.1;
+                fireArrow(new THREE.Vector3(a.mesh.position.x, 0.9, a.mesh.position.z), targetObj, a.damage);
+            }
+        } else {
+            const dx = a.homePos.x - a.mesh.position.x;
+            const dz = a.homePos.z - a.mesh.position.z;
+            const d = Math.hypot(dx, dz);
+            if (d > 0.3) {
+                a.mesh.position.x += (dx / d) * a.speed * dt;
+                a.mesh.position.z += (dz / d) * a.speed * dt;
+                a.mesh.rotation.y = Math.atan2(dx, dz);
+            }
+        }
+    });
+    state.buildingsList.forEach(b => {
+        if (b.type !== 'tower' || b.isBroken) return;
+        const reqS = getTowerRequiredGarrison(b);
+        const curS = b.assignedSoldiers || 0;
+        if (curS <= 0) return;
+        const cfg = BUILDING_CONFIG.tower;
+        const range = cfg.baseRange + b.level * 0.25;
+        const dmg = cfg.baseDamage * (1 + (b.level - 1) * 0.25) * (curS / reqS);
+        b.fireCooldown = Math.max(0, (b.fireCooldown || 0) - dt);
+        if (b.fireCooldown > 0) return;
+        const tPos = gridToWorld(b.gx, b.gz, 1, 1);
+        const nearest = enemies.find(e => Math.hypot(e.mesh.position.x - tPos.x, e.mesh.position.z - tPos.z) <= range);
+        if (nearest) {
+            b.fireCooldown = 1.0;
+            fireArrow(new THREE.Vector3(tPos.x, 3.8, tPos.z), { isEnemy: true, ref: nearest }, dmg);
+        }
+    });
+    lairs.forEach(l => updateHealthBar(l.hpBar, l.hp / l.maxHp, camera));
+    for (let i = arrows.length - 1; i >= 0; i--) {
+        const ar = arrows[i];
+        const tObj = ar.target;
+        if (tObj.isEnemy && !enemies.includes(tObj.ref)) {
+            scene.remove(ar.mesh);
+            arrows.splice(i, 1);
+            continue;
+        }
+        if (tObj.isLair && !lairs.includes(tObj.ref)) {
+            scene.remove(ar.mesh);
+            arrows.splice(i, 1);
+            continue;
+        }
+        const dest = tObj.isEnemy
+            ? new THREE.Vector3(tObj.ref.mesh.position.x, 0.8, tObj.ref.mesh.position.z)
+            : new THREE.Vector3(gridToWorld(tObj.ref.gx, tObj.ref.gz, 3, 3).x, 1.5, gridToWorld(tObj.ref.gx, tObj.ref.gz, 3, 3).z);
+        const dx = dest.x - ar.mesh.position.x;
+        const dy = dest.y - ar.mesh.position.y;
+        const dz = dest.z - ar.mesh.position.z;
+        const dist = Math.hypot(dx, dy, dz);
+        if (dist < 0.45) {
+            if (tObj.isEnemy) {
+                tObj.ref.hp -= ar.damage;
+                if (tObj.ref.hp <= 0) {
+                    const eIdx = enemies.indexOf(tObj.ref);
+                    if (eIdx > -1) {
+                        scene.remove(tObj.ref.mesh);
+                        enemies.splice(eIdx, 1);
+                        state.resources.gold += 8;
+                        updateResourceUI();
+                    }
+                }
+            } else if (tObj.isLair) {
+                tObj.ref.hp -= ar.damage;
+                if (tObj.ref.hp <= 0) {
+                    destroyLair(tObj.ref);
+                }
+            }
+            scene.remove(ar.mesh);
+            arrows.splice(i, 1);
+        } else {
+            ar.mesh.position.x += (dx / dist) * ar.speed * dt;
+            ar.mesh.position.y += (dy / dist) * ar.speed * dt;
+            ar.mesh.position.z += (dz / dist) * ar.speed * dt;
+            ar.mesh.lookAt(dest);
         }
     }
 }
