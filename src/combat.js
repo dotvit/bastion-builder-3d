@@ -40,7 +40,6 @@ export function updateGoalBanner() {
 }
 
 export function generateEnemyLairs() {
-    // Координаты для сетки 48x48 (стартовая зона 24x24 — индексы 12..35)
     const spots = [
         { gx: 12, gz: 12, hp: 600,  interval: 24 },
         { gx: 34, gz: 34, hp: 800,  interval: 22 },
@@ -191,7 +190,6 @@ function spawnEnemyFromLair(lair) {
         fleeTarget: { x: lPos.x, z: lPos.z }
     });
 }
-
 export function updateCombat(dt) {
     const playerBuildings = state.buildingsList.filter(b => b.type !== 'road' && !b.isMonument);
 
@@ -216,7 +214,7 @@ export function updateCombat(dt) {
         }
     });
 
-    // 2. Стрельба башен (даже во время мирной паузы башни могут атаковать логова)
+    // 2. Стрельба башен (по врагам или по ближайшему логову в радиусе)
     state.buildingsList.forEach(b => {
         if (b.type !== 'tower' || b.isBroken) return;
         const cfg = BUILDING_CONFIG.tower;
@@ -374,3 +372,7 @@ export function updateCombat(dt) {
                         en.mesh.material = THIEF_FLEE_MAT;
                     }
                 }
+            }
+        }
+    }
+}
