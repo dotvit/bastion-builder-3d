@@ -1,4 +1,4 @@
-import { BUILDING_CONFIG, RECRUIT_GOLD_COST, ARCHER_GOLD_COST, SECTOR_SIZE } from './config.js';
+import { BUILDING_CONFIG, RECRUIT_GOLD_COST, ARCHER_GOLD_COST, ARCHER_BREAD_COST, SECTOR_SIZE } from './config.js';
 import { state } from './state.js';
 import { spawnResourceCart, findRoadPathToHall, getStorageBuildings } from './transport.js';
 
@@ -32,7 +32,6 @@ export function getBarnBonusMultiplier(b) {
         if (other.type !== 'barn' || other.isBroken) return;
         const reqW = getBuildingRequiredWorkers(other);
         if ((other.assignedWorkers || 0) < reqW) return;
-
         const dist = Math.hypot(other.gx - b.gx, other.gz - b.gz);
         if (dist <= SECTOR_SIZE) {
             bonus += 0.2 + (other.level - 1) * 0.05;
@@ -46,7 +45,6 @@ export function recalculatePopulation() {
     let grainCap = 40;
     let totalWheat = 0;
     let totalFlour = 0;
-
     state.buildingsList.forEach(b => {
         totalHousing += getBuildingHousing(b);
         totalQuota += getBuildingQuota(b);
@@ -57,17 +55,14 @@ export function recalculatePopulation() {
         totalWheat += (b.localWheat || 0) + (b.type === 'field' ? (b.pendingCargo || 0) : 0);
         totalFlour += (b.localFlour || 0) + (b.type === 'mill' ? (b.pendingCargo || 0) : 0);
     });
-
     state.resources.maxHousing = totalHousing;
     state.resources.maxArmyQuota = totalQuota;
     state.resources.maxGrainStorage = grainCap;
     state.resources.wheat = totalWheat;
     state.resources.flour = totalFlour;
-
     if (state.resources.civilians > state.resources.maxHousing) {
         state.resources.civilians = state.resources.maxHousing;
     }
-
     let remCivilians = state.resources.civilians;
     state.buildingsList.forEach(b => {
         const needed = getBuildingRequiredWorkers(b);
@@ -80,7 +75,6 @@ export function recalculatePopulation() {
         }
     });
     state.resources.freeCivilians = remCivilians;
-
     let remSoldiers = state.resources.soldiers;
     state.buildingsList.forEach(b => {
         const needed = getTowerRequiredGarrison(b);
@@ -101,7 +95,6 @@ export function recruitSoldier() {
     if (totalArmy >= state.resources.maxArmyQuota) return false;
     if (state.resources.freeCivilians < 1) return false;
     if (state.resources.gold < RECRUIT_GOLD_COST) return false;
-
     state.resources.gold -= RECRUIT_GOLD_COST;
     state.resources.civilians -= 1;
     state.resources.soldiers += 1;
@@ -115,8 +108,9 @@ export function recruitArcher() {
     if (totalArmy >= state.resources.maxArmyQuota) return false;
     if (state.resources.freeCivilians < 1) return false;
     if (state.resources.gold < ARCHER_GOLD_COST) return false;
-
+    if ((state.resources.bread || 0) < ARCHER_BREAD_COST) return false;
     state.resources.gold -= ARCHER_GOLD_COST;
+    state.resources.bread -= ARCHER_BREAD_COST;
     state.resources.civilians -= 1;
     state.resources.archers = (state.resources.archers || 0) + 1;
     recalculatePopulation();
@@ -125,7 +119,6 @@ export function recruitArcher() {
 export function tickEconomy() {
     recalculatePopulation();
     let changed = false;
-
     const mills = state.buildingsList.filter(b => b.type === 'mill' && !b.isBroken);
     const barns = state.buildingsList.filter(b => b.type === 'barn' && !b.isBroken);
     const bakeries = state.buildingsList.filter(b => b.type === 'bakery' && !b.isBroken);
@@ -135,14 +128,12 @@ export function tickEconomy() {
         if (b.isBroken || b.isMonument || b.type === 'warehouse') return;
         const cfg = BUILDING_CONFIG[b.type];
         if (!cfg) return;
-
         const inc = cfg.income;
         const mult = 1 + (b.level - 1) * 0.25;
         const reqW = getBuildingRequiredWorkers(b);
         const eff = reqW > 0 ? ((b.assignedWorkers || 0) / reqW) : 1;
         if (eff <= 0) return;
 
-        // Прямые налоги с Ратуши и Жилых домов (без повозок)
         if (b.type === 'hall') {
             state.resources.gold += inc.gold * mult;
             changed = true;
@@ -155,13 +146,10 @@ export function tickEconomy() {
             }
             return;
         }
-
-        // 1. Поле -> грузит всю накопленную пшеницу на упряжку до Мельницы
         if (b.type === 'field') {
             const agroMult = getBarnBonusMultiplier(b);
             b.pendingCargo = (b.pendingCargo || 0) + inc.wheat * mult * eff * agroMult;
             changed = true;
-
             if (b.pendingCargo >= 2 && mills.length > 0) {
                 const sendAmount = Math.floor(b.pendingCargo);
                 if (spawnResourceCart(b, 'wheat', sendAmount, mills)) {
@@ -170,8 +158,6 @@ export function tickEconomy() {
             }
             return;
         }
-
-        // 2. Мельница -> мелет пшеницу в муку и грузит всю накопленную муку в Амбар (или Пекарню)
         if (b.type === 'mill') {
             const agroMult = getBarnBonusMultiplier(b);
             const rate = inc.flour * mult * eff * agroMult;
@@ -182,7 +168,6 @@ export function tickEconomy() {
                 b.pendingCargo = (b.pendingCargo || 0) + milled;
                 changed = true;
             }
-
             const flourTargets = barns.length > 0 ? barns : bakeries;
             if ((b.pendingCargo || 0) >= 2 && flourTargets.length > 0) {
                 const sendAmount = Math.floor(b.pendingCargo);
@@ -192,8 +177,6 @@ export function tickEconomy() {
             }
             return;
         }
-
-        // 3. Амбар -> отправляет всю накопленную муку в Пекарню с наименьшим запасом
         if (b.type === 'barn') {
             if ((b.localFlour || 0) >= 2 && bakeries.length > 0) {
                 const sortedBakeries = [...bakeries].sort((a, c) => (a.localFlour || 0) - (c.localFlour || 0));
@@ -205,19 +188,16 @@ export function tickEconomy() {
             }
             return;
         }
-
-        // 4. Пекарня -> выпекает хлеб из муки и отправляет весь накопленный хлеб на Склад
         if (b.type === 'bakery') {
             const agroMult = getBarnBonusMultiplier(b);
             const flourNeeded = 2.0 * mult * eff;
             if ((b.localFlour || 0) >= flourNeeded) {
                 b.localFlour -= flourNeeded;
-                const goldProduced = inc.gold * mult * eff * agroMult;
-                b.pendingCargo = (b.pendingCargo || 0) + goldProduced;
+                const breadProduced = inc.bread * mult * eff * agroMult;
+                b.pendingCargo = (b.pendingCargo || 0) + breadProduced;
                 changed = true;
             }
-
-            if ((b.pendingCargo || 0) >= 4 && storages.length > 0) {
+            if ((b.pendingCargo || 0) >= 3 && storages.length > 0) {
                 const sendAmount = Math.floor(b.pendingCargo);
                 if (spawnResourceCart(b, 'bread', sendAmount, storages)) {
                     b.pendingCargo -= sendAmount;
@@ -225,14 +205,11 @@ export function tickEconomy() {
             }
             return;
         }
-
-        // 5. Лесопилка, Каменоломня, Рынок -> отправляют весь накопленный ресурс на Склад
         let resType = null;
         let produced = 0;
         if (inc.gold) { resType = 'gold'; produced = inc.gold * mult * eff; }
         else if (inc.wood) { resType = 'wood'; produced = inc.wood * mult * eff; }
         else if (inc.stone) { resType = 'stone'; produced = inc.stone * mult * eff; }
-
         if (resType && produced > 0 && storages.length > 0) {
             b.pendingCargo = (b.pendingCargo || 0) + produced;
             if (b.pendingCargo >= 2) {
@@ -243,7 +220,6 @@ export function tickEconomy() {
             }
         }
     });
-
     return changed;
 }
 
@@ -251,7 +227,6 @@ export function tickPopulationGrowth() {
     const hasWorkingHall = state.buildingsList.some(b => b.type === 'hall' && !b.isBroken);
     const hasWorkingBarn = state.buildingsList.some(b => b.type === 'barn' && !b.isBroken);
     let changed = false;
-
     if (hasWorkingHall && state.resources.civilians < state.resources.maxHousing) {
         const bonusCitizen = (hasWorkingBarn && state.resources.flour >= 5) ? 1 : 0;
         state.resources.civilians = Math.min(state.resources.maxHousing, state.resources.civilians + 1 + bonusCitizen);
