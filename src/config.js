@@ -88,5 +88,11 @@ export const BUILDING_CONFIG = {
         baseDamage: 15,
         baseRange: 10,
         baseHp: 400
+    },
+    monument: {
+        name: 'Великий Монумент (3×3)',
+        cost: { gold: 250, wood: 200, stone: 150 },
+        income: {},
+        baseHp: 5000
     }
 };
