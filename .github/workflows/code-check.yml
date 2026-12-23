@@ -16,7 +16,7 @@ jobs:
       - name: Установка Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
 
       - name: Установка линтеров
         run: npm install eslint@8.57.0 html-validate stylelint stylelint-config-standard
