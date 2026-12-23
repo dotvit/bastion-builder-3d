@@ -18,7 +18,7 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Установка линтеров (ESLint, HTML-Validate, Stylelint)
+      - name: Установка линтеров
         run: npm install eslint@8.57.0 html-validate stylelint stylelint-config-standard
 
       - name: Проверка index.html
@@ -27,6 +27,5 @@ jobs:
       - name: Проверка style.css
         run: npx stylelint style.css
 
-      -      - name: Проверка JS модулей
-        run: npx eslint game.js "src/**/*.js"
-
+      - name: Проверка JS модулей
+        run: npx eslint game.js src/
