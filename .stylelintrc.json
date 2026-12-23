@@ -3,6 +3,9 @@
   "rules": {
     "color-hex-length": null,
     "selector-id-pattern": null,
-    "custom-property-pattern": null
+    "custom-property-pattern": null,
+    "color-function-notation": null,
+    "color-function-alias-notation": null,
+    "alpha-value-notation": null
   }
 }
