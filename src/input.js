@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { MAX_GRID, CELL_SIZE, BUILDING_CONFIG } from './config.js';
 import { state, worldToGrid, gridToWorld, hasEnoughResources } from './state.js';
 import { scene, camera, ground } from './scene.js';
-import { createBuildingMesh, refreshRoadsAround } from './meshes.js';
+import { createBuildingMesh, createMonumentMesh, refreshRoadsAround } from './meshes.js';
 import { updateResourceUI, openUpgradePanel, closeUpgradePanel } from './ui.js';
+import { updateGoalBanner } from './combat.js';
 
 const previewMat = new THREE.MeshBasicMaterial({ color: 0x00ff00, transparent: true, opacity: 0.5 });
 const previewMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), previewMat);
@@ -51,6 +52,8 @@ function hasAdjacentResource(gx, gz, w, h, resType) {
 }
 
 function canBuild(gx, gz, w, h, type) {
+    if (type === 'monument' && state.monument) return false;
+
     const cfg = BUILDING_CONFIG[type];
     if (!cfg || !hasEnoughResources(cfg.cost)) return false;
 
@@ -68,7 +71,6 @@ function canBuild(gx, gz, w, h, type) {
     if (cfg.reqResource && !hasAdjacentResource(gx, gz, w, h, cfg.reqResource)) return false;
     return true;
 }
-
 export function updatePreviewGeometry() {
     if (state.currentTool.type === 'select') {
         previewMesh.visible = false;
@@ -193,20 +195,55 @@ export function initInputEvents() {
             }
             return;
         }
-
         if (canBuild(gx, gz, state.currentTool.w, state.currentTool.h, state.currentTool.type)) {
-            const cfg = BUILDING_CONFIG[state.currentTool.type];
+            const buildType = state.currentTool.type;
+            const cfg = BUILDING_CONFIG[buildType];
             state.resources.gold -= cfg.cost.gold;
             state.resources.wood -= cfg.cost.wood;
             state.resources.stone -= cfg.cost.stone;
 
-            const mesh = createBuildingMesh(state.currentTool.type, state.currentTool.w, state.currentTool.h, gx, gz);
+            if (buildType === 'monument') {
+                const mesh = createMonumentMesh(1);
+                const worldPos = gridToWorld(gx, gz, 3, 3);
+                mesh.position.set(worldPos.x, 0, worldPos.z);
+                scene.add(mesh);
+
+                const monumentObj = {
+                    isMonument: true,
+                    type: 'monument',
+                    stage: 1,
+                    gx, gz,
+                    w: 3, h: 3,
+                    mesh
+                };
+                state.monument = monumentObj;
+                state.buildingsList.push(monumentObj);
+
+                for (let x = gx; x < gx + 3; x++) {
+                    for (let z = gz; z < gz + 3; z++) {
+                        state.gridData[x][z] = monumentObj;
+                    }
+                }
+
+                const monBtn = document.getElementById('btn-monument');
+                if (monBtn) {
+                    monBtn.disabled = true;
+                    monBtn.innerText = '🏛️ Монумент заложен';
+                }
+                updateResourceUI();
+                updateGoalBanner();
+                resetToSelectTool();
+                openUpgradePanel(monumentObj);
+                return;
+            }
+
+            const mesh = createBuildingMesh(buildType, state.currentTool.w, state.currentTool.h, gx, gz);
             const worldPos = gridToWorld(gx, gz, state.currentTool.w, state.currentTool.h);
             mesh.position.set(worldPos.x, 0, worldPos.z);
             scene.add(mesh);
 
             const buildingObj = {
-                type: state.currentTool.type,
+                type: buildType,
                 level: 1,
                 hp: cfg.baseHp,
                 pendingCargo: 0,
@@ -227,7 +264,7 @@ export function initInputEvents() {
                 }
             }
 
-            if (state.currentTool.type === 'road') {
+            if (buildType === 'road') {
                 refreshRoadsAround(gx, gz);
             }
         }
