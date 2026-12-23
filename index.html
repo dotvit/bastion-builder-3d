@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Bastion Builder 3D — Прототип сетки</title>
+    <title>Bastion Builder 3D — Экономика и ресурсы</title>
     <link rel="stylesheet" href="style.css">
     <script type="importmap">
         {
@@ -16,20 +16,27 @@
 </head>
 <body>
     <div id="ui-top">
-        <div class="stat">Территория: <span id="zone-size">20x20</span> / 40x40</div>
-        <button type="button" id="btn-expand">Расширить землю (+5 во все стороны)</button>
+        <div class="stat-group">
+            <div class="stat">🪙 Золото: <span id="res-gold">200</span></div>
+            <div class="stat">🪵 Дерево: <span id="res-wood">150</span></div>
+            <div class="stat">🪨 Камень: <span id="res-stone">50</span></div>
+            <div class="stat">🗺️ Зона: <span id="zone-size">20x20</span></div>
+        </div>
+        <button type="button" id="btn-expand">Расширить (100🪙 + 50🪵)</button>
     </div>
 
     <div id="ui-bottom">
         <button type="button" class="build-btn active" data-type="select" data-w="1" data-h="1">Выбор</button>
-        <button type="button" class="build-btn" data-type="road" data-w="1" data-h="1">Дорога (1×1)</button>
-        <button type="button" class="build-btn" data-type="house" data-w="2" data-h="2">Дом (2×2)</button>
-        <button type="button" class="build-btn" data-type="hall" data-w="3" data-h="3">Ратуша (3×3)</button>
+        <button type="button" class="build-btn" data-type="road" data-w="1" data-h="1">Дорога (5🪙)</button>
+        <button type="button" class="build-btn" data-type="house" data-w="2" data-h="2">Дом (20🪙 15🪵)</button>
+        <button type="button" class="build-btn" data-type="sawmill" data-w="2" data-h="2">Лесопилка (30🪙 10🪵)</button>
+        <button type="button" class="build-btn" data-type="quarry" data-w="2" data-h="2">Каменоломня (40🪙 30🪵)</button>
+        <button type="button" class="build-btn" data-type="hall" data-w="3" data-h="3">Ратуша (100🪙 50🪵 25🪨)</button>
         <button type="button" class="build-btn delete-mode" data-type="delete" data-w="1" data-h="1">Снести</button>
     </div>
 
-    <div id="hint">ЛКМ — двигать карту / строить | ПКМ (зажать) — вращать | ПКМ (клик) — отмена стройки | Колесо — зум</div>
+    <div id="hint">ЛКМ — двигать / строить | ПКМ (зажать) — вращать | ПКМ (клик) — отмена стройки | Колесо — зум</div>
 
-    <script type="module" src="game.js?v=3"></script>
+    <script type="module" src="game.js?v=4"></script>
 </body>
 </html>
