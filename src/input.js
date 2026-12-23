@@ -10,6 +10,13 @@ const previewMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), previewMat);
 previewMesh.visible = false;
 scene.add(previewMesh);
 
+// Кольцо радиуса стрельбы башни при строительстве
+const rangeMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.25, side: THREE.DoubleSide });
+const rangeRing = new THREE.Mesh(new THREE.RingGeometry(BUILDING_CONFIG.tower.baseRange - 0.2, BUILDING_CONFIG.tower.baseRange, 48), rangeMat);
+rangeRing.rotation.x = -Math.PI / 2;
+rangeRing.visible = false;
+scene.add(rangeRing);
+
 const raycaster = new THREE.Raycaster();
 const mouse = new THREE.Vector2();
 let hoverGridPos = null;
@@ -47,6 +54,7 @@ function canBuild(gx, gz, w, h, type) {
 export function updatePreviewGeometry() {
     if (state.currentTool.type === 'select') {
         previewMesh.visible = false;
+        rangeRing.visible = false;
         return;
     }
     closeUpgradePanel();
@@ -63,6 +71,7 @@ export function updatePreviewGeometry() {
 export function resetToSelectTool() {
     state.currentTool = { type: 'select', w: 1, h: 1 };
     previewMesh.visible = false;
+    rangeRing.visible = false;
     document.querySelectorAll('.build-btn').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.type === 'select');
     });
@@ -83,6 +92,7 @@ export function initInputEvents() {
 
             if (state.currentTool.type === 'select') {
                 previewMesh.visible = false;
+                rangeRing.visible = false;
                 return;
             }
 
@@ -95,6 +105,9 @@ export function initInputEvents() {
             previewMesh.visible = true;
             previewMesh.position.set(worldPos.x, height / 2, worldPos.z);
 
+            rangeRing.visible = (state.currentTool.type === 'tower');
+            if (rangeRing.visible) rangeRing.position.set(worldPos.x, 0.08, worldPos.z);
+
             if (state.currentTool.type === 'delete') {
                 previewMat.color.setHex(0xff5252);
             } else {
@@ -103,6 +116,7 @@ export function initInputEvents() {
             }
         } else {
             previewMesh.visible = false;
+            rangeRing.visible = false;
             hoverGridPos = null;
         }
     });
@@ -185,8 +199,8 @@ export function initInputEvents() {
             state.buildingsList.push(buildingObj);
             updateResourceUI();
 
-            for (let x = gx; x < gx + state.currentTool.w; x++) {
-                for (let z = gz; z < gz + state.currentTool.h; z++) {
+            for (let x = gx; x < gx + currentTool.w; x++) {
+                for (let z = gz; z < gz + currentTool.h; z++) {
                     state.gridData[x][z] = buildingObj;
                 }
             }
