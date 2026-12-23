@@ -532,10 +532,8 @@ function buildHouseCozy(width, depth, gx, gz, cellW, cellH) {
 
     const bush1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), MAT.bush);
     bush1.position.set(w * 0.56, 0.28, d * 0.35);
-    bush1.castShadow = true;
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.48, 8), MAT.plank);
     barrel.position.set(-w * 0.54, 0.24, d * 0.32);
-    barrel.castShadow = true;
 
     group.add(plinth, walls, belt, roof, door, porch, frame, winFront, winSide, chimney, bush1, barrel);
     group.rotation.y = getRotationFacingRoad(gx, gz, cellW, cellH);
@@ -553,7 +551,6 @@ function buildFieldDetailed(width, depth) {
         const zOff = -depth * 0.33 + i * (depth * 0.22);
         const row = new THREE.Mesh(rowGeo, MAT.wheat);
         row.position.set(0, 0.22, zOff);
-        row.castShadow = true;
         group.add(row);
     }
 
@@ -634,7 +631,6 @@ function buildBarnDetailed(width, depth, gx, gz, cellW, cellH) {
 
     const hay = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 0.55, 8), MAT.wheat);
     hay.position.set(w * 0.54, 0.28, -d * 0.2);
-    hay.castShadow = true;
 
     group.add(plinth, body, roof, gate, loft, hay);
     group.rotation.y = getRotationFacingRoad(gx, gz, cellW, cellH);
@@ -691,7 +687,6 @@ function buildSawmillCozy(width, depth) {
     [[-shedW / 2, -shedD / 2], [shedW / 2, -shedD / 2], [-shedW / 2, shedD / 2], [shedW / 2, shedD / 2]].forEach(([px, pz]) => {
         const p = new THREE.Mesh(postGeo, MAT.timber);
         p.position.set(px - width * 0.12, 0.9, pz);
-        p.castShadow = true;
         group.add(p);
     });
 
@@ -725,7 +720,6 @@ function buildSawmillCozy(width, depth) {
         const log = new THREE.Mesh(logGeo, MAT.trunk);
         log.rotation.x = Math.PI / 2;
         log.position.set(width * lx, ly, lz);
-        log.castShadow = true;
         group.add(log);
     });
 
@@ -761,10 +755,8 @@ function buildTowerCozy() {
     group.userData.guardMesh = guard;
     return group;
 }
-
 function buildQuarryDetailed(width, depth, gx, gz, cellW, cellH) {
     const group = new THREE.Group();
-
     const yard = new THREE.Mesh(new THREE.BoxGeometry(width * 0.94, 0.12, depth * 0.94), MAT.stoneDark);
     yard.position.y = 0.06;
     yard.receiveShadow = true;
@@ -778,7 +770,6 @@ function buildQuarryDetailed(width, depth, gx, gz, cellW, cellH) {
     [[-shedW / 2, -shedD / 2], [shedW / 2, -shedD / 2], [-shedW / 2, shedD / 2], [shedW / 2, shedD / 2]].forEach(([px, pz]) => {
         const post = new THREE.Mesh(postGeo, MAT.timber);
         post.position.set(shedX + px, 0.85, shedZ + pz);
-        post.castShadow = true;
         group.add(post);
     });
 
@@ -797,7 +788,6 @@ function buildQuarryDetailed(width, depth, gx, gz, cellW, cellH) {
 
     const rockSide = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45, 0), MAT.stoneLight);
     rockSide.position.set(width * 0.06, 0.34, -depth * 0.32);
-    rockSide.castShadow = true;
 
     const craneX = width * 0.22;
     const craneZ = depth * 0.08;
@@ -806,32 +796,24 @@ function buildQuarryDetailed(width, depth, gx, gz, cellW, cellH) {
     const leg1 = new THREE.Mesh(legGeo, MAT.timber);
     leg1.position.set(craneX - 0.35, 1.05, craneZ - 0.35);
     leg1.rotation.set(0.22, 0, -0.22);
-    leg1.castShadow = true;
-
     const leg2 = new THREE.Mesh(legGeo, MAT.timber);
     leg2.position.set(craneX + 0.35, 1.05, craneZ - 0.35);
     leg2.rotation.set(0.22, 0, 0.22);
-    leg2.castShadow = true;
-
     const leg3 = new THREE.Mesh(legGeo, MAT.timber);
     leg3.position.set(craneX, 1.05, craneZ + 0.42);
     leg3.rotation.set(-0.26, 0, 0);
-    leg3.castShadow = true;
 
     const hoistGroup = new THREE.Group();
     hoistGroup.position.set(craneX, 1.15, craneZ);
-
     const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.85, 4), MAT.wallTrim);
     rope.position.y = 0.42;
     const liftedStone = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.32, 0.42), MAT.stoneLight);
-    liftedStone.castShadow = true;
     hoistGroup.add(rope, liftedStone);
     animatedParts.push({ obj: hoistGroup, baseY: 1.05, bob: 0.24, speed: 2.0 });
 
     const cart = new THREE.Group();
     cart.position.set(width * 0.16, 0.28, depth * 0.34);
     const cartBed = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.18, 0.46), MAT.plank);
-    cartBed.castShadow = true;
     const cargo1 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.34), MAT.stoneLight);
     cargo1.position.set(-0.15, 0.2, 0);
     const cargo2 = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.22, 0.32), MAT.rock);
@@ -850,7 +832,6 @@ function buildQuarryDetailed(width, depth, gx, gz, cellW, cellH) {
     group.rotation.y = getRotationFacingRoad(gx, gz, cellW, cellH);
     return group;
 }
-
 function buildHallDetailed(width, depth, gx, gz, cellW, cellH) {
     const group = new THREE.Group();
     const w = width * 0.88;
@@ -892,7 +873,6 @@ function buildHallDetailed(width, depth, gx, gz, cellW, cellH) {
     [-w * 0.19, -w * 0.07, w * 0.07, w * 0.19].forEach(cx => {
         const col = new THREE.Mesh(colGeo, MAT.monumentSt);
         col.position.set(cx, 1.42, d * 0.52);
-        col.castShadow = true;
         group.add(col);
     });
 
@@ -917,6 +897,36 @@ function buildHallDetailed(width, depth, gx, gz, cellW, cellH) {
     const clockRim = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.12, 16), MAT.gold);
     clockRim.rotation.x = Math.PI / 2;
     clockRim.position.set(0, 5.15, d * 0.12);
+
+    const clockFace = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.14, 16), getWindowMat());
+    clockFace.rotation.x = Math.PI / 2;
+    clockFace.position.set(0, 5.15, d * 0.12);
+    clockFace.userData.isWindow = true;
+
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.32, 0.04), MAT.timber);
+    hand.position.set(0, 5.15, d * 0.2);
+    animatedParts.push({ obj: hand, axis: 'z', speed: -0.6 });
+
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(w * 0.24, 1.45, 4), MAT.gold);
+    spire.position.set(0, 6.72, -d * 0.05);
+    spire.rotation.y = Math.PI / 4;
+    spire.castShadow = true;
+
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.38, 1.1, 0.38), MAT.wallTrim);
+    chimney.position.set(w * 0.38, 3.6, -d * 0.15);
+    const chimTop = new THREE.Object3D();
+    chimTop.position.set(w * 0.38, 4.2, -d * 0.15);
+    group.add(chimTop);
+    smokeEmitters.push({ obj: chimTop, parent: group, timer: 0.8 });
+
+    group.add(
+        step1, step2, mainBody, leftWing, rightWing,
+        mainRoof, leftRoof, rightRoof, porticoRoof,
+        door, upperWin, tower, clockRim, clockFace, hand, spire, chimney
+    );
+    group.rotation.y = getRotationFacingRoad(gx, gz, cellW, cellH);
+    return group;
+}
 export function createBuildingMesh(type, w, h, gx = 0, gz = 0) {
     const width = w * CELL_SIZE - 0.15;
     const depth = h * CELL_SIZE - 0.15;
@@ -1007,4 +1017,3 @@ export function applyBuildingVisualTier(building) {
         building.mesh.add(spire);
     }
 }
-
