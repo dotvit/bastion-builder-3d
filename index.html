@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Bastion Builder 3D — Экономика и ресурсы</title>
+    <title>Bastion Builder 3D — Прокачка зданий</title>
     <link rel="stylesheet" href="style.css">
     <script type="importmap">
         {
@@ -25,6 +25,19 @@
         <button type="button" id="btn-expand">Расширить (100🪙 + 50🪵)</button>
     </div>
 
+    <div id="upgrade-panel" class="hidden">
+        <div class="panel-header">
+            <span id="upg-title">Здание</span>
+            <button type="button" id="btn-close-upg">✕</button>
+        </div>
+        <div class="panel-body">
+            <div>Уровень: <strong id="upg-level">1</strong> <span id="upg-tier" class="tier-badge">Эпоха 1</span></div>
+            <div id="upg-stat">Доход: +2 🪙/сек</div>
+            <div id="upg-next">После апгрейда: +2.5 🪙/сек</div>
+            <button type="button" id="btn-upgrade">Улучшить (25🪙)</button>
+        </div>
+    </div>
+
     <div id="ui-bottom">
         <button type="button" class="build-btn active" data-type="select" data-w="1" data-h="1">Выбор</button>
         <button type="button" class="build-btn" data-type="road" data-w="1" data-h="1">Дорога (5🪙)</button>
@@ -35,8 +48,8 @@
         <button type="button" class="build-btn delete-mode" data-type="delete" data-w="1" data-h="1">Снести</button>
     </div>
 
-    <div id="hint">ЛКМ — двигать / строить | ПКМ (зажать) — вращать | ПКМ (клик) — отмена стройки | Колесо — зум</div>
+    <div id="hint">ЛКМ — выбрать / строить / двигать | ПКМ (зажать) — вращать | ПКМ (клик) — отмена | Колесо — зум</div>
 
-    <script type="module" src="game.js?v=4"></script>
+    <script type="module" src="game.js?v=6"></script>
 </body>
 </html>
