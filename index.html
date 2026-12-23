@@ -5,27 +5,26 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Bastion Builder 3D — Прототип сетки</title>
     <link rel="stylesheet" href="style.css">
-        <script type="importmap">
+    <script type="importmap">
         {
             "imports": {
-                "three": "https://cloudflare.com",
+                "three": "https://jsdelivr.net",
                 "three/addons/": "https://jsdelivr.net"
             }
         }
     </script>
-
 </head>
 <body>
     <div id="ui-top">
         <div class="stat">Территория: <span id="zone-size">20x20</span> / 40x40</div>
-        <button id="btn-expand">Расширить землю (+5 во все стороны)</button>
+        <button type="button" id="btn-expand">Расширить землю (+5 во все стороны)</button>
     </div>
 
     <div id="ui-bottom">
-        <button class="build-btn active" data-type="road" data-w="1" data-h="1">Дорога (1×1)</button>
-        <button class="build-btn" data-type="house" data-w="2" data-h="2">Дом (2×2)</button>
-        <button class="build-btn" data-type="hall" data-w="3" data-h="3">Ратуша (3×3)</button>
-        <button class="build-btn delete-mode" data-type="delete" data-w="1" data-h="1">Снести</button>
+        <button type="button" class="build-btn active" data-type="road" data-w="1" data-h="1">Дорога (1×1)</button>
+        <button type="button" class="build-btn" data-type="house" data-w="2" data-h="2">Дом (2×2)</button>
+        <button type="button" class="build-btn" data-type="hall" data-w="3" data-h="3">Ратуша (3×3)</button>
+        <button type="button" class="build-btn delete-mode" data-type="delete" data-w="1" data-h="1">Снести</button>
     </div>
 
     <div id="hint">ЛКМ — построить | ПКМ — вращать камеру | Колесо — зум</div>
